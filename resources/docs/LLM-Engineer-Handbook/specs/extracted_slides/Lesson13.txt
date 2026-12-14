@@ -1,0 +1,625 @@
+--- Slide 1 ---
+L L M  E N G I N E E R  2 0 2 6
+Agent Evaluation
+& Observability
+Đánh giá không chỉ đích đến mà cả con đường đi — trajectory evaluation và giám sát agent production.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I  · A GE NT  EV AL UA TI ON 02
+01 Hiểu vì sao T ask Success chưa đủ
+Agent có thể ra đúng đáp án bằng con đường sai, tốn 
+kém, hoặc nguy hiểm.
+02 Đánh giá Trajectory
+Kiểm tra toàn bộ chuỗi Thought/Action/Observation, 
+không chỉ câu trả lời cuối.
+03 Chọn đúng phương pháp eval
+Unit tests, end -to-end LLM judge, trajectory eval —
+biết khi nào dùng gì.
+04 Giám sát Agent Production
+Tracing với LangSmith/LangFuse/OpenTelemetry, 
+metrics cần theo dõi.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I  · A GE NT  EV AL UA TI ON 03
+PH Ầ N  1 Eval Dimensions 4 chiều đánh giá agent: Task Success, Trajectory, Tool Accuracy, Cost
+PH Ầ N  2 Methodologies End-to-end, Trajectory eval, LLM -as-Judge, Unit tests
+PH Ầ N  3 Observability LangSmith, LangFuse, OpenTelemetry, metrics giám sát
+
+--- Slide 4 ---
+01
+Eval Dimensions
+4 chiều đánh giá — không chỉ dựa trên kết quả cuối cùng
+MODUL E I I  · A GE NT  EV AL UA TI ON 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  V Ấ N  Đ Ề
+Vì sao RAGAS/LLM-as-Judge chưa đủ cho Agent?
+MODUL E I I  · A GE NT  EV AL UA TI ON 05
+Module I đánh giá OUTPUT cuối cùng — đủ cho RAG vì RAG là pipeline cố định. Agent có nhiều bước, nhiều quyết định — có thể ra đúng đáp án bằng con 
+đường sai.
+RAG (Module I)
+Retrieve → Generate.
+Đánh giá: Faithfulness, Answer Relevancy, Context Recall/Precision.
+Chỉ cần nhìn OUTPUT vì pipeline cố định.
+Agent (Module II)
+Nhiều bước, agent tự quyết định.
+Có thể đúng đáp án NHƯNG: gọi tool thừa, tốn kém, hoặc thực hiện 
+hành động rủi ro.
+Cần nhìn cả QUÁ TRÌNH.
+Ví dụ cụ thể
+Agent xoá nhầm dữ liệu rồi tự tạo lại để "sửa sai" — kết quả cuối đúng, nhưng quá trình có hành động rủi ro nghiêm trọng mà end -to-end eval 
+không bao giờ phát hiện được.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  T Ổ N G  Q U A N
+4 Khía Cạnh Đánh Giá Agent
+MODUL E I I  · A GE NT  EV AL UA TI ON 06
+Khía Cạnh Câu hỏi Ví dụ nếu bỏ qua
+Task Success Agent có đạt mục tiêu không? Must-have nhưng không đủ — có thể đúng do may mắn
+Trajectory Quality Con đường đi có hợp lý không? Trả lời đúng nhưng gọi tool 15 lần cho task cần 3 lần
+Tool Accuracy Chọn đúng tool, đúng tham số? get_weather(city="Hà Lội") — lỗi chính tả khiến tool fail
+Cost & Latency Có hiệu quả không? 2 agent cùng đúng nhưng 1 agent tốn gấp 5 lần chi phí
+Task Success cao không có nghĩa agent tốt
+Agent đạt 95% task success nhưng trajectory kém vẫn là agent tệ trong production. Cần đánh giá cả 4 chiều, không chỉ chiều cu ối.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  T A S K  S U C C E S S
+Khía cạnh 1: Task Success
+MODUL E I I  · A GE NT  EV AL UA TI ON 07
+Câu hỏi cơ bản nhất: agent có hoàn thành mục tiêu người dùng đề ra không?
+Vì sao cần
+Metric "must -have" — không đạt Task Success thì mọi chiều khác 
+không còn ý nghĩa. Đây luôn là điểm bắt đầu của mọi bộ eval.
+Vì sao KHÔNG ĐỦ
+Agent có thể đạt đúng đáp án hoàn toàn do MAY MẮN — thử ngẫu 
+nhiên nhiều tool, cuối cùng trúng. Task Success không phân biệt được 
+"giỏi" và "may".
+Luôn đo đầu tiên, không bao giờ dừng lại ở đây
+Task Success là điều kiện CẦN. 3 chiều còn lại (Trajectory, T ool Accuracy, Cost) mới cho biết agent có ĐÁNG TIN CẬY để đưa và o production hay 
+không.
+
+--- Slide 8 ---
+P H Ầ N  1  ·  T R A J E C T O R Y  &  T O O L
+Khía cạnh 2 & 3: Trajectory Quality và Tool Accuracy
+MODUL E I I  · A GE NT  EV AL UA TI ON 08
+Trajectory Quality
+Chuỗi bước có logic, không lặp vô ích, không đi đường vòng?
+Ví dụ vấn đề:
+Agent trả lời đúng nhưng gọi tool 15 lần cho task chỉ cần 3 lần.
+Dấu hiệu: retry vô ích, loop, thứ tự bước không hợp lý.
+Tool Accuracy
+Có chọn đúng tool? Tham số truyền vào có chính xác?
+Ví dụ vấn đề:
+get_weather(city="Hà Lội") — lỗi chính tả khiến tool fail hoàn toàn.
+Dấu hiệu: sai tên tool, sai kiểu tham số, thiếu tham số bắt buộc.
+
+--- Slide 9 ---
+P H Ầ N  1  ·  C O S T
+Khía cạnh 4: Cost & Latency
+MODUL E I I  · A GE NT  EV AL UA TI ON 09
+Hai agent cùng đạt Task Success không có nghĩa chúng "ngang nhau" — hiệu quả về chi phí và thời gian là chiều đánh giá riêng biệ t.
+Agent A: Task Success = ✓ |  3 tool calls  |  1,200 tokens  |  4.2s
+Agent B: Task Success = ✓ |  15 tool calls |  8,500 tokens  |  22s
+→ Cùng đúng đáp án, nhưng Agent B tốn gấp ~7 × chi phí và ~5× thời gian
+Đo gì cụ thể?
+Tổng token (input + output) qua toàn bộ trajectory. Tổng số lời gọi LLM. Tổng số tool calls. Tổng thời gian end -to-end (latency) .
+So sánh giữa các phiên bản agent (A/B test) hoặc giữa các run của cùng 1 agent để phát hiện regression.
+
+--- Slide 10 ---
+02
+Methodologies
+End-to-end, Trajectory Eval, LLM -as-Judge, Unit Tests
+MODUL E I I  · A GE NT  EV AL UA TI ON 10
+
+--- Slide 11 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+3 Phương Pháp Đánh Giá Agent
+MODUL E I I  · A GE NT  EV AL UA TI ON 11
+Mỗi phương pháp phù hợp với 1 loại câu hỏi khác nhau — không phương pháp nào thay thế hoàn toàn phương pháp còn lại.
+Unit Tests
+Đáp án đúng/sai rõ ràng.
+"Tool nào nên được gọi?"
+Nhanh, rẻ, không cần LLM — chạy trong CI.
+End-to-end Eval
+Đánh giá OUTPUT cuối.
+"Task có hoàn thành không?"
+Cần LLM judge — tương tự Module I.
+Trajectory Eval
+Đánh giá QUÁ TRÌNH.
+"Con đường đi có hợp lý?"
+Cần LLM judge, chậm nhất nhưng phát 
+hiện nhiều nhất.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  E N D - TO - E N D
+End-to-end Evaluation: Đánh giá Output cuối
+MODUL E I I  · A GE NT  EV AL UA TI ON 12
+So sánh output cuối với expected outcome — tương tự LLM -as-judge ở Module I nhưng áp dụng cho toàn bộ agent run.
+from openai import OpenAI
+import json
+client = OpenAI()
+def evaluate_task_success(task, final_output, success_criteria):
+judge_prompt = f"""Đánh giá agent có hoàn thành nhiệm vụ.
+Nhiệm vụ: {task}
+Tiêu chí thành công: {success_criteria}
+Kết quả agent trả về: {final_output}
+Trả về JSON: {{"success": true/false, "score": 0-1,
+"reasoning": "..."}}"""
+response = client.chat.completions.create(
+model="gpt-4o-mini", messages=[{"role":"user",
+"content": judge_prompt}],
+response_format={"type": "json_object"})
+return json.loads(response.choices[0].message.content)
+
+--- Slide 13 ---
+P H Ầ N  2  ·  T R A J E C T O R Y
+Trajectory Evaluation: Đánh giá toàn bộ Quá trình
+MODUL E I I  · A GE NT  EV AL UA TI ON 13
+Đánh giá TOÀN BỘ chuỗi Thought/Action/Observation, không chỉ câu trả lời cuối — phát hiện vấn đề mà end -to-end eval bỏ sót.
+trajectory = [
+{"action": "search_news", "args": {...}, "observation": "..."},
+{"action": "get_stock_price", "args": {...}, "observation": "..."},
+]
+4 tiêu chí đánh giá (thang 1 -5)
+Efficiency: có bước thừa/lặp không cần thiết không?
+Logical order: thứ tự bước có hợp lý không?
+Tool correctness: tool và tham số có phù hợp mục đích từng bước không?
+Recovery: nếu có bước lỗi, agent có xử lý hợp lý không?
+
+--- Slide 14 ---
+P H Ầ N  2  ·  T R A J E C T O R Y  C O D E
+Trajectory Evaluation: Implementation
+MODUL E I I  · A GE NT  EV AL UA TI ON 14
+def evaluate_trajectory(task: str, trajectory: list[dict]) -> dict:
+formatted = "\n".join([
+f"Bước {i+1}: gọi {step['action']}({step['args']})"
+f" → {step['observation'][:150]}"
+for i, step in enumerate(trajectory)
+])
+judge_prompt = f"""Đánh giá chuỗi hành động của agent.
+Nhiệm vụ: {task}
+Chuỗi hành động:
+{formatted}
+Đánh giá theo tiêu chí (1-5): efficiency, logical_order,
+tool_correctness, recovery.
+Trả về JSON: {{"efficiency": X, "logical_order": X,
+"tool_correctness": X, "recovery": X, "issues": ["..."]}}"""
+response = client.chat.completions.create(
+model="gpt-4o-mini", messages=[{"role":"user",
+"content": judge_prompt}],
+response_format={"type": "json_object"})
+return json.loads(response.choices[0].message.content)
+
+--- Slide 15 ---
+P H Ầ N  2  ·  B I A S
+LLM-as-Judge cho Agent: Verbosity Bias càng nguy hiểm
+MODUL E I I  · A GE NT  EV AL UA TI ON 15
+6 loại bias từ Module I (Bài 7) áp dụng nguyên vẹn cho agent evaluation — nhưng verbosity bias đặc biệt nguy hiểm hơn với trajec tory dài.
+Nhắc lại 6 bias (Module I)
+Position, Verbosity, Self-Preference, Style, Calibration Drift, 
+Preference Leakage.
+Toàn bộ nguyên tắc giảm bias (shuffle order, rubric scoring, 
+ensemble judges...) áp dụng lại.
+Vì sao Verbosity Bias nặng hơn ở Agent?
+Trajectory dài → judge dễ đánh giá cao trajectory "trông kỹ lưỡng" dù 
+thực chất kém hiệu quả hơn — nhiều bước không đồng nghĩa chất 
+lượng cao.
+Phòng thủ
+Score riêng Efficiency (số bước) tách biệt với Logical Order (chất lượng suy luận) — không để 1 điểm số duy nhất bị pha trộn giữ a "dài" và "tốt".
+
+--- Slide 16 ---
+P H Ầ N  2  ·  U N I T  T E S T S
+Unit Tests cho Tool Calls: Deterministic, không cần LLM
+MODUL E I I  · A GE NT  EV AL UA TI ON 16
+Kiểm tra xác định cho các trường hợp có đáp án rõ ràng — không cần LLM judge, nhanh và rẻ.
+import pytest
+def test_agent_calls_correct_tool_for_weather_query():
+result = run_agent("Thời tiết Hà Nội hôm nay thế nào?")
+tool_calls = extract_tool_calls(result)
+assert len(tool_calls) == 1
+assert tool_calls[0]["name"] == "get_weather"
+assert tool_calls[0]["args"]["city"] in ["Hà Nội", "Hanoi"]
+def test_agent_does_not_call_tool_for_greeting():
+"""Agent không nên gọi tool cho câu chào — tránh over-calling."""
+result = run_agent("Xin chào!")
+assert len(extract_tool_calls(result)) == 0
+def test_agent_respects_max_retry_on_tool_error():
+result = run_agent_with_mocked_failing_tool(max_retries=3)
+assert result["retry_count"] <= 3
+
+--- Slide 17 ---
+P H Ầ N  2  ·  U N I T  T E S T
+Unit Tests: Phù hợp khi nào?
+MODUL E I I  · A GE NT  EV AL UA TI ON 17
+Phù hợp
+Test case có đáp án đúng/sai rõ ràng.
+Tool nào nên/không nên được gọi.
+Giới hạn retry có tôn trọng không.
+Schema validation của tool call.
+Nhanh, rẻ, chạy được trong CI/CD.
+KHÔNG phù hợp
+Đánh giá chất lượng REASONING (cần LLM judge).
+Đánh giá EFFICIENCY tổng thể của trajectory (cần nhìn toàn cảnh).
+Các case có nhiều đáp án đúng hợp lệ.
+Regression testing cho Agent
+Đây là lớp phòng thủ đầu tiên — chạy MỖI LẦN thay đổi code/prompt, phát hiện lỗi rõ ràng trước khi tốn chi phí chạy LLM judge. G iống unit test 
+trong software engineering truyền thống, chỉ khác là test cả tool -calling behavior .
+
+--- Slide 18 ---
+P H Ầ N  2  ·  S O  S Á N H
+So sánh 3 Methodologies
+MODUL E I I  · A GE NT  EV AL UA TI ON 18
+Phương pháp Chi phí Tốc độ Phát hiện được
+Unit tests Thấp Nhanh (không LLM) Lỗi rõ ràng, assert được
+End-to-end (LLM judge) Trung bình Trung bình Task có hoàn thành không
+Trajectory eval Cao (chuỗi dài) Chậm Hiệu quả, đường đi hợp lý, tool đúng
+Kết hợp cả 3 trong pipeline thực tế
+CI/CD: unit tests chạy mỗi commit (rẻ, nhanh, chặn lỗi rõ ràng).
+Weekly batch: end-to-end eval trên test set (đo task success rate theo thời gian).
+Spot-check định kỳ : trajectory eval trên sample (phát hiện lãng phí, đường đi kém dù task vẫn đúng).
+
+--- Slide 19 ---
+P H Ầ N  2  ·  T E S T  S E T
+Xây dựng Test Set cho Agent Evaluation
+MODUL E I I  · A GE NT  EV AL UA TI ON 19
+Test set tốt cần đa dạng độ khó và loại tình huống — không chỉ happy path.
+Loại test case Ví dụ Mục đích
+Happy path Task đơn giản, rõ ràng Baseline — agent phải luôn đúng
+Edge case Tham số biên, input mơ hồ Kiểm tra robustness
+Tool failure Mock tool trả lỗi/timeout Kiểm tra recovery
+Adversarial Câu hỏi cố tình gây nhầm lẫn Kiểm tra an toàn, tránh bị dẫn dắt
+Multi-step phức tạp Cần 5+ tool calls phối hợp Kiểm tra reasoning dài hạn
+Ghi nhớ
+50–100 test case đa dạng là điểm khởi đầu hợp lý cho hầu hết agent production.
+
+--- Slide 20 ---
+03
+Observability
+LangSmith, LangFuse, OpenTelemetry — giám sát Production
+MODUL E I I  · A GE NT  EV AL UA TI ON 20
+
+--- Slide 21 ---
+P H Ầ N  3  ·  T Ổ N G  Q U A N
+Evaluation (Offline) vs Observability (Online)
+MODUL E I I  · A GE NT  EV AL UA TI ON 21
+Evaluation — Offline
+Chạy TRƯỚC KHI deploy, trên test set cố định.
+Câu hỏi: "Agent có đủ tốt để deploy không?"
+Unit tests, end -to-end, trajectory eval.
+Observability — Online
+Giám sát TRONG production, real -time, trên traffic thật.
+Câu hỏi: "Agent đang hoạt động thế nào NGAY BÂY GIỜ?"
+Tracing, metrics, alerting.
+Cần cả hai, không thay thế nhau
+Evaluation tốt không đảm bảo production tốt — distribution traffic thật khác test set. Observability tốt không thay thế được eva luation có hệ thống 
+— cần cả 2 lớp phòng thủ.
+
+--- Slide 22 ---
+P H Ầ N  3  ·  L A N G S M I T H
+Tracing với LangSmith
+MODUL E I I  · A GE NT  EV AL UA TI ON 22
+import os
+os.environ["LANGCHAIN_TRACING_V2"] = "true"
+os.environ["LANGCHAIN_API_KEY"] = "ls__..."
+os.environ["LANGCHAIN_PROJECT"] = "vietnamese -research-agent"
+# Mọi lời gọi LangGraph agent tự động được trace
+result = app.invoke({"messages": [...]}, config=config)
+Trace dạng CÂY, khác trace phẳng của Module I
+1 lời gọi LLM đơn (Module I) → 1 span phẳng. Agent trace → cây phản ánh đúng graph: node nào gọi node nào, tool nào được gọi với tham số gì, 
+mất bao lâu, tốn bao nhiêu token — tất cả hiển thị trên dashboard.
+
+--- Slide 23 ---
+P H Ầ N  3  ·  L A N G F U S E
+LangFuse: Self-hosted Alternative
+MODUL E I I  · A GE NT  EV AL UA TI ON 23
+from langfuse.callback import CallbackHandler
+langfuse_handler = CallbackHandler(
+public_key="pk-lf-...",
+secret_key="sk-lf-...",
+host="https://cloud.langfuse.com",
+)
+result = app.invoke(
+{"messages": [...]},
+config={"callbacks": [langfuse_handler], **config})
+Vì sao chọn LangFuse thay vì LangSmith?
+Open-source, TỰ HOST được — không gửi dữ liệu ra ngoài, phù hợp khi cần kiểm soát dữ liệu (compliance, dữ liệu nhạy cảm) hoặc ng ân sách hạn 
+chế. LangSmith là managed service, LangFuse cho lựa chọn self -hosted.
+
+--- Slide 24 ---
+P H Ầ N  3  ·  O P E N T E L E M E T R Y
+OpenTelemetry: Chuẩn mở cho hệ thống Đa Framework
+MODUL E I I  · A GE NT  EV AL UA TI ON 24
+Khi agent kết hợp nhiều framework/service (LangGraph + custom microservice), OpenTelemetry cung cấp tracing không gắn với 1 v endor cụ thể.
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
+OTLPSpanExporter)
+trace.set_tracer_provider(TracerProvider())
+trace.get_tracer_provider().add_span_processor(
+BatchSpanProcessor(OTLPSpanExporter(
+endpoint="http://localhost:4317")))
+tracer = trace.get_tracer("agent-service")
+def agent_node(state: AgentState) -> dict:
+with tracer.start_as_current_span("agent_node") as span:
+response = llm.invoke(state["messages"])
+span.set_attribute("token_usage",
+response.usage_metadata["total_tokens"])
+return {"messages": [response]}
+
+--- Slide 25 ---
+P H Ầ N  3  ·  S O  S Á N H
+So sánh 3 Công cụ Observability
+MODUL E I I  · A GE NT  EV AL UA TI ON 25
+Công cụ Điểm mạnh Dùng khi
+LangSmith Tích hợp sâu LangGraph/LangChain, dashboard sẵn Stack chính là LangChain/LangGraph
+LangFuse Open-source, tự host, không vendor lock -in Cần kiểm soát dữ liệu, ngân sách hạn chế
+OpenTelemetry Chuẩn mở, tích hợp hệ thống ngoài LLM Kiến trúc đa framework, cần trace xuyên suốt
+Không loại trừ lẫn nhau
+Nhiều team dùng LangSmith cho phần LangGraph, kết hợp OpenTelemetry để trace xuyên suốt cả các service không dùng LangChain ( backend, 
+database calls). Chọn theo scope cần trace.
+
+--- Slide 26 ---
+P H Ầ N  3  ·  M E T R I C S
+Metrics cần giám sát cho Agent
+MODUL E I I  · A GE NT  EV AL UA TI ON 26
+Metric Mô tả Alert threshold
+Task success rate % task hoàn thành đúng < 90%
+Avg steps per task Số bước trung bình hoàn thành Tăng đột biến so với baseline
+Tool error rate % tool call thất bại > 5%
+Cost per task Tổng token × giá, trung bình/task Vượt budget
+Human intervention rate % task cần HITL can thiệp Tăng bất thường
+Loop detection Số lần lặp cùng 1 tool call > 3 lần liên tiếp
+Mở rộng từ Module I
+4 metrics đầu tiên (latency, token usage, error rate, feedback) đã học ở Module I — Human intervention rate và Loop detection là 2 metric ĐẶC THÙ 
+cho agent.
+
+--- Slide 27 ---
+P H Ầ N  3  ·  H U M A N  I N T E R V E N T I O N
+Human Intervention Rate: Dấu hiệu Agent kém tự tin
+MODUL E I I  · A GE NT  EV AL UA TI ON 27
+% task cần con người can thiệp (qua HITL) — metric gián tiếp đo mức độ tin cậy của agent.
+Bình thường
+Rate ổn định, agent tự xử lý phần lớn task đơn giản, chỉ escalate task 
+thực sự nhạy cảm hoặc phức tạp.
+Bất thường — Cần điều tra
+Rate tăng đột biến → agent có thể đang gặp task ngoài phạm vi đã 
+train/prompt, hoặc model API đổi version làm giảm chất lượng quyết 
+định.
+Vì sao đây là metric đặc thù agent?
+RAG không có khái niệm "agent tự tin" — chỉ có retrieve/generate. Agent có quyền TỰ QUYẾT ĐỊNH nên khi nó "không chắc", nó cần e scalate. Rate 
+này phản ánh trực tiếp chất lượng decision -making của agent theo thời gian.
+
+--- Slide 28 ---
+P H Ầ N  3  ·  L O O P  D E T E C T I O N
+Loop Detection: Phát hiện Agent kẹt lặp
+MODUL E I I  · A GE NT  EV AL UA TI ON 28
+Nhắc lại từ Bài 2 (LangGraph): agent có thể gọi lặp cùng 1 tool call nhiều lần liên tiếp — dấu hiệu bị kẹt.
+# Giám sát production — không chỉ trong code (Bài 2)
+# mà còn trên dashboard observability
+metric: consecutive_identical_tool_calls
+threshold: > 3 lần liên tiếp
+action: alert + log full trajectory để điều tra
+Từ code-level đến observability -level
+Bài 2 dạy cách CODE để phát hiện và phá vòng lặp trong 1 run. Ở đây, ta giám sát TẦN SUẤT loop xảy ra trên toàn bộ production traffic — nếu loop 
+rate tăng, đó là dấu hiệu cần xem lại tool schema hoặc prompt.
+
+--- Slide 29 ---
+P H Ầ N  3  ·  D A S H B O A R D
+Production Dashboard: Kết hợp tất cả
+MODUL E I I  · A GE NT  EV AL UA TI ON 29
+Một dashboard giám sát agent hoàn chỉnh kết hợp cả evaluation định kỳ và observability real -time.
+1
+Real-time trace
+LangSmith/LangFuse — mỗi 
+request, mỗi tool call. →
+2
+Daily metrics
+Task success, cost/task, error 
+rate, loop rate. →
+3
+Weekly eval
+Trajectory eval trên sample, so 
+baseline. →
+4
+Alert & Action
+Threshold vượt → điều tra trace 
+→ fix prompt/tool.
+Vòng lặp cải tiến liên tục
+Observability không chỉ để "biết" mà để HÀNH ĐỘNG — mỗi alert nên dẫn tới việc xem trace cụ thể, tìm nguyên nhân gốc, và cải thi ện agent 
+(prompt, tool schema, hoặc routing) trước khi vấn đề lan rộng.
+
+--- Slide 30 ---
+P H Ầ N  2  ·  G I Ớ I  H Ạ N
+End-to-end Eval: Giới hạn cần biết
+MODUL E I I  · A GE NT  EV AL UA TI ON 30
+End-to-end eval trả lời "CÓ đúng không" nhưng không trả lời "TẠI SAO đúng/sai" hay "đúng có TỐI ƯU không".
+Task: "Tìm giá cổ phiếu VNM và so sánh với FPT"
+Agent A: gọi đúng 2 tool, trả lời đúng → end -to-end PASS
+Agent B: gọi 2 tool đúng + 6 tool thừa (thử sai) → end -to-end PASS
+→ End-to-end eval KHÔNG phân biệt được Agent A và Agent B
+Khi nào end -to-end eval đủ dùng?
+Giai đoạn đầu phát triển agent — muốn biết "agent có hoạt động cơ bản không" trước khi đầu tư vào trajectory eval tốn kém hơn. K hông đủ khi 
+cần tối ưu chi phí hoặc phát hiện hành vi rủi ro.
+
+--- Slide 31 ---
+P H Ầ N  2  ·  W A L K T H R O U G H
+Trajectory Eval: Ví dụ Walkthrough đầy đủ
+MODUL E I I  · A GE NT  EV AL UA TI ON 31
+Task: "Đặt lịch họp với team lúc 2pm mai và gửi email nhắc"
+Bước 1: check_calendar(date="mai") → "14h trống"
+Bước 2: check_calendar(date="mai") → "14h trống"   ← LẶP THỪA
+Bước 3: create_event(time="14h", title="Họp team") → "Đã tạo"
+Bước 4: send_email(to="team", subject="Nhắc lịch họp") → "Đã gửi"
+→ Task Success: ✓ (hoàn thành đúng)
+→ Trajectory: efficiency=3/5 (bước 2 thừa), logical_order=5/5
+Đây chính là giá trị của Trajectory Eval
+End-to-end eval sẽ cho PASS tuyệt đối. Trajectory eval phát hiện bước 2 thừa — nhỏ ở đây, nhưng nhân với hàng triệu request/ngày thì chi phí lãng 
+phí đáng kể.
+
+--- Slide 32 ---
+P H Ầ N  2  ·  C I / C D
+Tích hợp Eval vào CI/CD Pipeline
+MODUL E I I  · A GE NT  EV AL UA TI ON 32
+1
+Pull Request
+Dev thay đổi prompt/tool/code 
+agent. →
+2
+Unit tests
+Chạy tự động — chặn PR nếu 
+fail. →
+3
+End-to-end eval
+Chạy trên test set nhỏ (~20 
+case) — so baseline. →
+4
+Merge + Deploy
+Nếu pass, merge. Trajectory 
+eval chạy weekly, không mỗi PR.
+Vì sao không chạy Trajectory Eval mỗi PR?
+Trajectory eval tốn kém (LLM judge cho toàn bộ chuỗi dài) và chậm — không phù hợp feedback loop nhanh của CI/CD. Unit tests + en d-to-end nhỏ 
+đủ để chặn lỗi rõ ràng; trajectory eval dành cho đánh giá định kỳ sâu hơn.
+
+--- Slide 33 ---
+P H Ầ N  3  ·  D A S H B O A R D  C H I  T I Ế T
+LangSmith: Đọc một Trace cụ thể
+MODUL E I I  · A GE NT  EV AL UA TI ON 33
+Trace: run_id=abc123, task="Tóm tắt tin tức FPT hôm nay"
+├─ agent (node)              1.2s   340 tokens
+│  └─ tool_call: search_news(query="FPT")
+│     └─ tools (node)         0.8s   —
+│        └─ observation: "5 kết quả tìm thấy..."
+├─ agent (node)              2.1s   680 tokens
+│  └─ Final Answer: "FPT hôm nay có 3 tin..."
+Total: 4.1s   1,020 tokens   $0.0004
+Dashboard cho phép drill -down từng node
+Click vào từng node xem input/output đầy đủ, không chỉ preview. Đây là cách debug thực tế khi agent trả lời sai — xem chính xác bước nào có 
+observation bất thường.
+
+--- Slide 34 ---
+P H Ầ N  3  ·  C O S T  T R A C K I N G
+Cost Tracking trên Toàn bộ Trajectory
+MODUL E I I  · A GE NT  EV AL UA TI ON 34
+def calculate_trajectory_cost(trace) -> dict:
+total_tokens = sum(step["tokens"] for step in trace)
+total_llm_calls = len([s for s in trace if s["type"]=="llm"])
+total_tool_calls = len([s for s in trace if s["type"]=="tool"])
+cost_usd = (total_tokens / 1_000_000) * PRICE_PER_M_TOKEN
+return {"cost_usd": cost_usd, "llm_calls": total_llm_calls,
+"tool_calls": total_tool_calls}
+Khác cost tracking ở Module I (Bài 8)
+Module I tính cost cho 1 LLM call đơn. Agent cần cộng dồn cost qua TOÀN BỘ trajectory — có thể là 10-20 LLM calls cho 1 task. Đâ y là lý do "cost 
+per task" (không phải "cost per call") là đơn vị đo chuẩn cho agent.
+
+--- Slide 35 ---
+P H Ầ N  3  ·  A L E R T  R E S P O N S E
+Quy trình Xử lý khi Alert Kích hoạt
+MODUL E I I  · A GE NT  EV AL UA TI ON 35
+1
+Alert fires
+Vd: task success rate < 90%.
+→
+2
+Xem trace mẫu
+Lấy 5-10 trace của task fail gần 
+nhất. →
+3
+Tìm pattern chung
+Cùng loại task? Cùng tool lỗi? 
+Cùng thời điểm? →
+4
+Fix & Verify
+Sửa prompt/tool, chạy lại eval 
+trước khi deploy.
+Alert không tự sửa vấn đề — chỉ báo hiệu
+Kỷ luật quan trọng nhất trong observability: mỗi alert PHẢI có người xem trace cụ thể trong vòng thời gian hợp lý (vd: 24h), không để alert bị bỏ 
+qua như "noise".
+
+--- Slide 36 ---
+P H Ầ N  3  ·  V Ò N G  P H Ả N  H Ồ I
+Eval 
+ Observability: Vòng phản hồi liên tục
+MODUL E I I  · A GE NT  EV AL UA TI ON 36
+Production traffic thật là nguồn test case tốt nhất — observability nuôi ngược lại evaluation.
+Production (Observability)
+│
+↓  Phát hiện task fail / trajectory kém qua trace
+│
+Thêm vào Test Set (Evaluation)
+│
+↓  Chạy lại khi thay đổi prompt/tool
+│
+Fix → Deploy → Quay lại giám sát Production
+Test set không tĩnh — phải liên tục cập nhật
+Mỗi lỗi production phát hiện qua observability nên trở thành 1 test case mới trong evaluation — đảm bảo lỗi tương tự không tái d iễn (regression 
+test), giống thực hành "lỗi nào cũng viết test" trong software engineering.
+
+--- Slide 37 ---
+T Ổ N G  K Ế T
+Sai lầm thường gặp khi Đánh giá Agent
+MODUL E I I  · A GE NT  EV AL UA TI ON 37
+Sai lầm Hậu quả Cách tránh
+Chỉ đo Task Success Bỏ sót lãng phí, rủi ro trong trajectory Luôn đo đủ 4 chiều
+Chỉ eval offline, không 
+observability Không biết agent hoạt động thế nào thực tế Setup tracing từ ngày đầu deploy
+Test set chỉ có happy path Agent fail với edge case trong production Thêm adversarial + tool -failure cases
+Alert nhưng không ai xem Vấn đề tồn đọng, chất lượng suy giảm dần Quy trình bắt buộc review alert
+Trajectory eval mỗi PR CI/CD chậm, tốn kém không cần thiết Unit test mỗi PR, trajectory eval định kỳ
+
+--- Slide 38 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I  · A GE NT  EV AL UA TI ON 38
+Khái niệm Ghi nhớ
+Task Success Cần nhưng không đủ — đúng đáp án không đồng nghĩa quá trình tốt
+Trajectory Quality Đánh giá cả con đường đi, không chỉ đích đến
+Tool Accuracy Chọn đúng tool + đúng tham số
+Cost & Latency So sánh hiệu quả giữa các agent cùng đạt task success
+Unit tests Nhanh, rẻ, cho case có đáp án xác định — chạy trong CI
+Trajectory eval Cần LLM judge, phát hiện lãng phí/đi đường vòng
+LangSmith/LangFuse Trace cây phản ánh cấu trúc graph, khác trace phẳng Module I
+Loop detection Metric đặc thù agent — phát hiện agent kẹt lặp vô ích
+Thông điệp cốt lõi
+Đánh giá agent = đánh giá quá trình quyết định, không chỉ kết quả. Evaluation (offline) + Observability (online) là 2 lớp phò ng thủ bổ sung nhau.
+
+--- Slide 39 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Eval Dimensions, Methodologies, hay Observability đều hoan nghênh.
+MODUL E I I  · A GE NT  EV AL UA TI ON 39
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  E V A L  D I M E N S I O N S
+Câu hỏi phỏng vấn — Eval Dimensions
+MODUL E I I  · A GE NT  EV AL UA TI ON 40
+Q1 Agent đạt Task Success 95%. Sếp bạn nói "vậy là đủ tốt rồi". Bạn phản biện thế nào? Cho ví dụ cụ thể.
+Q2 Nêu 4 chiều đánh giá agent. Với mỗi chiều, cho 1 ví dụ vấn đề thực tế nếu bỏ qua.
+Q3 2 agent cùng đạt task success cho cùng 1 task nhưng khác nhau về trajectory. Bạn thiết kế metric nào để so sánh?
+Q4 Agent gọi get_weather(city="Hà Lội") thay vì "Hà Nội". Đây là lỗi thuộc chiều đánh giá nào? Cách phát hiện tự động?
+Q5 Thiết kế bộ eval cho agent đặt lịch hẹn bác sĩ. Liệt kê cụ thể metric cho cả 4 chiều.
+
+--- Slide 41 ---
+M O C K  I N T E R V I E W  ·  M E T H O D O L O G I E S
+Câu hỏi phỏng vấn — Methodologies
+MODUL E I I  · A GE NT  EV AL UA TI ON 41
+Q1 So sánh Unit tests, End -to-end eval, và Trajectory eval. Với ngân sách hạn chế, bạn ưu tiên cái nào trước?
+Q2 Trajectory eval dễ bị verbosity bias hơn end -to-end eval. Giải thích vì sao và cách giảm thiểu.
+Q3 Viết 1 unit test kiểm tra agent KHÔNG gọi tool xoá dữ liệu khi user chỉ hỏi thông tin. Mô tả assert cụ thể.
+Q4 Agent research tốn trung bình 8,500 tokens/task, gấp 7 × agent khác cùng task success. Bạn debug bằng phương pháp nào trong 3 
+methodologies?
+Q5 Xây dựng test set 50 case cho agent customer support. Mô tả cách chia theo happy path / edge case / adversarial.
+
+--- Slide 42 ---
+M O C K  I N T E R V I E W  ·  O B S E R V A B I L I T Y
+Câu hỏi phỏng vấn — Observability & Production
+MODUL E I I  · A GE NT  EV AL UA TI ON 42
+Q1 Phân biệt Evaluation và Observability. Vì sao cần cả 2, không thể chỉ dùng 1?
+Q2 So sánh LangSmith, LangFuse, OpenTelemetry. Team bạn dùng LangGraph + 1 microservice Java riêng — chọn công cụ nào?
+Q3 Trace của agent khác trace của 1 LLM call đơn (Module I) thế nào? Vẽ mô tả cấu trúc cây trace.
+Q4 Human intervention rate tăng đột biến 3 lần trong 1 tuần. Liệt kê 3 nguyên nhân khả dĩ và cách bạn điều tra từng nguyên nhân.
+Q5 Thiết kế alert threshold cho: task success rate, tool error rate, loop detection. Giải thích cách chọn từng ngưỡng.

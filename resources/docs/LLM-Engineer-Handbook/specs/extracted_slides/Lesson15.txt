@@ -1,0 +1,101 @@
+--- Slide 1 ---
+CAPSTONE PROJECT
+5 Ý Tưởng Dự Án Multi-Agent
+CAPSTONE · Ý TƯỞNG DỰ ÁN
+01
+
+--- Slide 2 ---
+Ý TƯỞNG 1 · HIERARCHICAL
+Trợ lý Nghiên cứu Học thuật (Research Assistant)
+CAPSTONE · Ý TƯỞNG DỰ ÁN
+02
+Supervisor nhận câu hỏi, phân rã thành sub-query, điều phối các Worker chuyên biệt, Writer tổng hợp báo cáo cuối.
+Supervisor
+Search Agent
+(tìm paper)
+Summarizer
+Agent
+Critic Agent
+(độ tin cậy)
+Writer Agent
+(tổng hợp)
+Kiến trúc
+Hierarchical — Supervisor phân rã câu hỏi thành sub-query, gửi tới đúng Worker, tổng hợp kết quả cuối qua Writer.
+Điểm học chính
+State aggregation từ nhiều Worker chạy độc lập.
+
+Xử lý khi Search Agent và Critic Agent đưa ra đánh giá MÂU THUẪN về cùng 1 nguồn.
+
+--- Slide 3 ---
+Ý TƯỞNG 2 · HIERARCHICAL + ROUTING
+Hệ thống Xử lý Ticket Hỗ trợ Khách hàng
+CAPSTONE · Ý TƯỞNG DỰ ÁN
+03
+Supervisor phân loại ticket theo intent (kỹ thuật/billing/khiếu nại) rồi route sang agent chuyên biệt có tool riêng.
+Supervisor
+(phân loại intent)
+Technical Agent
+(tra cứu đơn hàng)
+Billing Agent
+(tạo refund)
+Escalation
+(human-in-loop)
+Kiến trúc
+Hierarchical với routing theo intent — mỗi nhánh có tool riêng phù hợp domain của mình (tra cứu, refund, escalate).
+Điểm học chính
+Conditional routing dựa trên phân loại intent.
+
+Quyết định KHI NÀO cần escalate lên người thật (human-in-the-loop) thay vì để agent tự xử lý.
+
+--- Slide 4 ---
+Ý TƯỞNG 3 · SWARM
+Agent Lập Kế Hoạch Du Lịch Cá Nhân Hoá
+CAPSTONE · Ý TƯỞNG DỰ ÁN
+04
+Flight, Hotel, Itinerary agent handoff qua lại khi ràng buộc thay đổi — không có thứ tự cố định.
+Flight Agent
+Itinerary Agent
+Hotel Agent
+đổi ngày bay → tính lại lịch trình
+lịch đổi → check lại phòng
+Kiến trúc
+Swarm — 3 agent handoff ngang hàng, không qua Supervisor trung tâm. Mỗi agent tự quyết định khi nào cần "gọi" agent khác.
+Điểm học chính
+Vì sao Swarm hợp lý Ở ĐÂY: các agent thực sự cần THƯƠNG LƯỢNG qua lại (đổi vé → ảnh hưởng lịch trình → ảnh hưởng phòng), không theo thứ tự cố định như Sequential.
+
+--- Slide 5 ---
+Ý TƯỞNG 4 · PARALLEL (FAN-OUT/FAN-IN)
+Hệ thống Review Code Tự động
+CAPSTONE · Ý TƯỞNG DỰ ÁN
+05
+3 agent chạy SONG SONG trên cùng đoạn code, Supervisor tổng hợp thành 1 báo cáo review duy nhất.
+Code Input
+Static-analysis
+Agent
+Security Agent
+Style Agent
+Supervisor (merge)
+Kiến trúc
+Fan-out: Supervisor gửi code tới cả 3 agent CÙNG LÚC. Fan-in: đợi cả 3 xong rồi mới merge.
+Điểm học chính
+Chạy song song (parallel branches) trong LangGraph — khác hẳn tuần tự. Merge state từ nhiều nhánh về 1 report.
+
+--- Slide 6 ---
+Ý TƯỞNG 5 · PEER-TO-PEER
+Agent Mô phỏng Đàm phán / Tranh luận (Debate Simulation)
+CAPSTONE · Ý TƯỞNG DỰ ÁN
+06
+2 agent giữ lập trường đối lập tranh luận N vòng, 1 Judge agent đánh giá và kết luận.
+Agent A
+(lập trường 1)
+Agent B
+(lập trường 2)
+N vòng message passing
+Judge Agent
+(đánh giá sau N vòng)
+Kiến trúc
+Peer-to-peer — giống Swarm nhưng KHÔNG cần tool handoff, chỉ thuần message passing giữa 2 agent, cộng 1 Judge quan sát.
+Điểm học chính
+Quản lý hội thoại nhiều lượt giữa 2 bên.
+
+Thiết kế điều kiện DỪNG: khi nào tranh luận kết thúc — số vòng cố định, hay khi Judge thấy đã đủ luận điểm?

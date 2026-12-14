@@ -1,0 +1,730 @@
+--- Slide 1 ---
+L L M  E n g i n e e r  2 0 2 6
+RAG Pipeline
+Retrieval-Augmented Generation — xây dựng hệ thống hỏi đáp bám sát tài liệu, từ ingestion đến 
+generation.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+RA G PI PE LI NE 02
+01 Hiểu kiến trúc RAG end-to-end
+Nắm được toàn bộ pipeline từ document loading, 
+chunking, embedding, indexing đến retrieval và 
+generation.
+02 Xây dựng Ingestion Pipeline
+Chọn đúng chunking strategy, enrichment metadata, 
+và indexing vào vector database cho dữ liệu tiếng 
+Việt.
+03 T ối ưu Retrieval
+Áp dụng query rewriting, hybrid search (dense + 
+sparse), và re-ranking để cải thiện precision và recall.
+04 Generate câu trả lời có dẫn nguồn
+Viết grounding prompt để LLM bám sát tài liệu, trích 
+dẫn nguồn, và không hallucinate.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+RA G PI PE LI NE 03
+P H ẦN 1 Kiến trúc RAG Tổng quan pipeline, vì sao cần RAG
+P H ẦN 2 Ingestion Pipeline Document loading, chunking, metadata, indexing
+P H ẦN 3 Retrieval Semantic search, query rewriting, hybrid search, re -ranking
+P H ẦN 4 Generation Grounding prompt, citations, structured output
+P H ẦN 5 Full Pipeline & Debug End-to-end code, debugging strategy
+
+--- Slide 4 ---
+01
+Kiến Trúc RAG
+Retrieval-Augmented Generation — tổng quan và vì sao cần
+RA G PI PE LI NE 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  V Ấ N  Đ Ề
+Giới hạn của LLM khi không có RAG
+RA G PI PE LI NE 05
+Knowledge Cutoff
+LLM chỉ biết thông tin đến thời điểm pre -
+training. Không biết luật mới ban hành, quy 
+định nội bộ, hay dữ liệu riêng của doanh 
+nghiệp.
+Hallucination
+Khi không biết câu trả lời, LLM thường "bịa" 
+thông tin có vẻ hợp lý nhưng sai — đặc biệt 
+nguy hiểm trong lĩnh vực pháp lý, y tế, tài 
+chính.
+Context Window
+Không thể nhồi toàn bộ tài liệu vào prompt 
+— Luật Doanh nghiệp 2020 có hàng trăm 
+trang, vượt quá context window của hầu 
+hết models.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  G I Ả I  P H Á P
+RAG: Tìm rồi mới trả lời
+RA G PI PE LI NE 06
+RAG giải quyết cả 3 vấn đề trên: tìm kiếm thông tin liên quan từ tài liệu của bạn, đưa vào prompt, rồi LLM trả lời dựa trên c hính tài liệu đó — không bịa.
+User Query  →  [Retrieve relevant chunks]  →  [Augment prompt]  →  LLM  →  Grounded Answer
+"Điều kiện thành lập công ty TNHH?"  →  [Tìm Điều 14, 46...]  →  [Đưa vào prompt]  →  GPT  →  Trả lời + trích 
+dẫn
+Retrieval (Tìm kiếm)
+Semantic search trong vector database — tìm chunks liên quan nhất 
+đến câu hỏi.
+Augmented Generation (Sinh + bám sát)
+Đưa chunks vào prompt kèm instruction "chỉ trả lời từ tài liệu" → LLM 
+có "nguồn" để tham khảo, giảm hallucination.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  P I P E L I N E
+Hai giai đoạn của RAG
+RA G PI PE LI NE 07
+Giai đoạn 1: Ingestion (chạy 1 lần khi có tài liệu mới)
+1
+Load Documents
+PDF, DOCX, HTML → text + 
+metadata
+→
+2
+Chunking
+Chia nhỏ thành các đoạn có 
+thể embed
+→
+3
+Embed
+Text → vector (BGE-M3, 
+OpenAI...)
+→
+4
+Index
+Lưu vectors vào Vector DB
+Giai đoạn 2: Retrieval & Generation (chạy mỗi query)
+1
+Embed Query
+Câu hỏi → vector →
+2
+Search
+Tìm top-k chunks gần nhất →
+3
+Augment Prompt
+Ghép chunks vào prompt →
+4
+LLM Generate
+Trả lời + trích dẫn nguồn
+
+--- Slide 8 ---
+02
+Ingestion Pipeline
+Document Loading, Chunking, Metadata, Indexing
+RA G PI PE LI NE 08
+
+--- Slide 9 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+Ingestion: Từ tài liệu thô đến Vector DB
+RA G PI PE LI NE 09
+Ingestion pipeline chuyển tài liệu thô (PDF, DOCX, HTML) thành vectors có thể tìm kiếm. Chất lượng ingestion quyết định chất lượng retrieval — "garbage 
+in, garbage out".
+1
+Load
+Đọc PDF/DOCX/HTML thành 
+plain text + metadata (source, 
+page).
+→
+2
+Chunk
+Chia text thành đoạn 256 –
+1024 chars với overlap.
+→
+3
+Enrich
+Bổ sung metadata: doc_type, 
+year, law_id...
+→
+4
+Embed + Index
+Encode chunks → vectors, lưu 
+vào DB.
+Nguyên tắc quan trọng
+Chất lượng RAG phụ thuộc 80% vào Ingestion — đặc biệt là chunking và metadata. Retrieval chỉ tìm được thứ mà Ingestion đã chuẩn bị.
+
+--- Slide 10 ---
+P H Ầ N  2  ·  L O A D I N G
+Document Loading với LangChain
+RA G PI PE LI NE 10
+from langchain_community.document_loaders import (
+PyPDFLoader,
+Docx2txtLoader,
+DirectoryLoader,
+)
+# PDF — mỗi page là 1 Document
+loader = PyPDFLoader("luat-doanh-nghiep-2020.pdf")
+pages = loader.load()
+# Toàn bộ thư mục PDF
+loader = DirectoryLoader(
+"./legal_docs/", glob="**/*.pdf",
+loader_cls=PyPDFLoader, show_progress=True)
+all_docs = loader.load()
+Document object
+doc.page_content → text
+doc.metadata → {"source": "path.pdf", 
+"page": 5}
+PDF phức tạp?
+PDF có bảng, hình ảnh, layout phức tạp → 
+dùng LlamaParse hoặc Unstructured thay vì 
+PyPDF.
+
+--- Slide 11 ---
+P H Ầ N  2  ·  C H U N K I N G
+Vì sao cần Chunking?
+RA G PI PE LI NE 11
+– Tài liệu quá dài để embed nguyên — embedding model có giới hạn input 
+(512–8192 tokens).
+– Chunk nhỏ giúp retrieval chính xác hơn — tìm đúng đoạn liên quan thay 
+vì cả trang.
+– Chunk quá nhỏ → mất ngữ cảnh. Chunk quá lớn → nhiều noise, giảm 
+precision.
+– Overlap giữa các chunks giúp tránh mất thông tin tại ranh giới.
+Quy tắc thực tế
+Bắt đầu với chunk_size = 512 chars, overlap = 64 chars.
+Tiếng Việt: 512 chars ≈ 80 –100 từ ≈ 3–5 câu.
+Đánh giá chất lượng bằng cách xem chunk có "đủ context" không —
+nếu đọc chunk đó tách biệt, bạn có hiểu ý không?
+Tăng chunk_size nếu domain cần đoạn dài liên tục (pháp lý, y tế). 
+Giảm nếu cần precision cao (FAQ, Q&A).
+
+--- Slide 12 ---
+P H Ầ N  2  ·  C H U N K I N G
+Fixed-size Chunking (RecursiveCharacterTextSplitter)
+RA G PI PE LI NE 12
+from langchain_text_splitters import (
+RecursiveCharacterTextSplitter)
+splitter = RecursiveCharacterTextSplitter(
+chunk_size=512,
+chunk_overlap=64,
+separators=["\n\n", "\n", ".", " ", ""],
+)
+chunks = splitter.split_documents(docs)
+print(f"Created {len(chunks)} chunks")
+separators
+Thử tách theo thứ tự: paragraph → line → 
+sentence → word. Ưu tiên ranh giới tự 
+nhiên.
+chunk_overlap
+Overlap 10–15% chunk_size. Đảm bảo câu 
+bị cắt ở ranh giới không mất hoàn toàn.
+Khi nào dùng
+Đây là default — đơn giản, nhanh, dự đoán được. Bắt đầu với phương pháp này rồi chỉ chuyển sang phương pháp khác nếu chất lượng retrieval 
+chưa đủ.
+
+--- Slide 13 ---
+P H Ầ N  2  ·  C H U N K I N G
+Semantic & Structure-aware Chunking
+RA G PI PE LI NE 13
+Semantic Chunking
+Tách dựa trên semantic boundaries — hai câu "nghĩa khác nhau" sẽ 
+được tách ra.
+Dùng SemanticChunker với embedding model.
+Ưu: chunks có nghĩa hoàn chỉnh hơn.
+Nhược: chậm hơn, tốn embedding API calls.
+Structure-aware (Markdown)
+Tách theo header structure (H1, H2, H3...) — mỗi section là một chunk.
+Dùng MarkdownHeaderT extSplitter .
+Ưu: giữ nguyên cấu trúc tài liệu, tốt cho docs có heading.
+Nhược: chỉ dùng được cho Markdown/HTML có structure rõ.
+Khi nào chuyển từ Fixed -size sang phương pháp khác?
+Khi retrieval cho kết quả có chunks bị cắt giữa ý (fixed -size) → thử semantic.
+Khi tài liệu có cấu trúc heading rõ ràng (markdown, HTML, legal docs) → thử structure -aware.
+Khi domain đặc thù cần chunk ranh giới logic (mỗi điều luật = 1 chunk) → custom splitter .
+
+--- Slide 14 ---
+P H Ầ N  2  ·  C H U N K I N G
+Contextual Retrieval: Chunk mất context khi tách ra
+RA G PI PE LI NE 14
+Vấn đề: chunk bị tách khỏi tài liệu sẽ mất ngữ cảnh — không biết thuộc chương nào, điều mấy, đang nói về chủ đề gì. Embedding th iếu context sẽ giảm 
+retrieval accuracy.
+# Chunk GỐC (mất context)
+"Thành viên góp vốn chịu trách nhiệm
+trong phạm vi số vốn đã góp."
+→ Đọc riêng: luật gì? điều mấy? chương nào?
+# Chunk SAU KHI contextualize
+[Luật DN 2020 > Chương III: Công ty TNHH
+> Điều 46: Quyền và nghĩa vụ thành viên]
+"Thành viên góp vốn chịu trách nhiệm
+trong phạm vi số vốn đã góp."
+Rule-based (nhanh, miễn phí)
+Nối heading hierarchy (H1 > H2 > H3) vào đầu mỗi chunk.
+Đơn giản, không tốn thêm cost. Yêu cầu document có cấu trúc 
+heading rõ ràng.
+LLM-based (chất lượng cao, tốn cost)
+Dùng LLM đọc cả document + chunk rồi generate 1 –2 câu mô tả 
+context.
+Chất lượng cao hơn — nhưng tốn API cost cho mỗi chunk khi ingestion.
+
+--- Slide 15 ---
+P H Ầ N  2  ·  M E T A D A T A
+Metadata Enrichment: Siêu dữ liệu cho Filter
+RA G PI PE LI NE 14
+Metadata giúp filter kết quả retrieval — thay vì search toàn bộ corpus, chỉ search trong subset phù hợp.
+def enrich_metadata(chunks, source_file):
+for chunk in chunks:
+chunk.metadata.update({
+"source": source_file,
+"ingested_at": datetime.now().isoformat(),
+"chunk_size": len(chunk.page_content),
+# Domain-specific metadata:
+"doc_type": "legal",
+"year": 2020,
+"law_id": "68/2020/QH14",
+})
+return chunks
+Vì sao metadata quan trọng?
+Ví dụ: hỏi "Luật DN 2020 quy định gì?" → 
+filter metadata year=2020, doc_type=legal 
+trước khi semantic search.
+Không có filter → có thể lấy nhầm chunks từ 
+luật 2014 hoặc tài liệu khác domain.
+
+--- Slide 16 ---
+P H Ầ N  2  ·  I N D E X I N G
+Indexing: Lưu vào Vector Database
+RA G PI PE LI NE 15
+from langchain_community.vectorstores import Chroma
+from langchain_community.embeddings import HuggingFaceEmbeddings
+# Embedding model — BGE-M3 hoặc multilingual-e5-large
+embedding_model = HuggingFaceEmbeddings(
+model_name="intfloat/multilingual-e5-large",
+model_kwargs={"device": "cuda"},
+encode_kwargs={"normalize_embeddings": True},
+)
+# Tạo vectorstore và index tất cả chunks
+vectorstore = Chroma.from_documents(
+documents=chunks,
+embedding=embedding_model,
+persist_directory="./legal_vectorstore",
+collection_name="legal_docs",
+)
+print(f"Indexed {vectorstore._collection.count()} chunks")
+
+--- Slide 17 ---
+03
+Retrieval
+Semantic Search, Query Rewriting, Hybrid Search, Re -ranking
+RA G PI PE LI NE 16
+
+--- Slide 18 ---
+P H Ầ N  3  ·  T Ổ N G  Q U A N
+Retrieval: Tìm đúng chunks liên quan
+RA G PI PE LI NE 17
+Retrieval quyết định 80% chất lượng câu trả lời — nếu không tìm được chunks đúng, LLM không thể trả lời chính xác dù prompt có t ốt đến đâu.
+1
+Basic Search
+Semantic search đơn giản —
+embed query, tìm top-k gần
+nhất.
+→
+2
+Query Rewriting
+Viết lại câu hỏi bằng LLM để
+tối ưu cho vector search. →
+3
+Hybrid Search
+Kết hợp dense (semantic) + 
+sparse (BM25/keyword). →
+4
+Re-ranking
+Cross-encoder đánh giá lại 
+relevance từng query -doc pair.
+Chiến lược
+Luôn có Query Rewriting nếu user queries phức tạp.
+Bắt đầu với Basic Search → thêm Hybrid nếu precision chưa đủ → thêm Re -ranking nếu top -k vẫn có noise
+
+--- Slide 19 ---
+P H Ầ N  3  ·  B A S I C  S E A R C H
+Basic Semantic Search
+RA G PI PE LI NE 18
+# Tạo retriever từ vectorstore
+retriever = vectorstore.as_retriever(
+search_type="similarity",
+search_kwargs={"k": 5},   # top -5 chunks gần nhất
+)
+# Tìm kiếm
+results = retriever.invoke(
+"Điều kiện thành lập công ty TNHH là gì?")
+Giới hạn
+User query thường informal, ngắn, không 
+dùng thuật ngữ domain.
+"Cần gì để mở cty?" → miss Điều 14 Luật DN 
+vì dùng từ hoàn toàn khác.
+Chọn k bao nhiêu?
+Bắt đầu k=5. Tăng nếu câu hỏi phức tạp cần nhiều context. Giảm nếu prompt quá dài hoặc có nhiều noise. Monitor: in ra retriev ed chunks để kiểm 
+tra relevance.
+
+--- Slide 20 ---
+P H Ầ N  3  ·  Q U E R Y  R E W R I T I N G
+Query Rewriting: LLM viết lại query cho search
+RA G PI PE LI NE 19
+Dùng LLM viết lại câu hỏi informal thành query tìm kiếm tốt hơn — dùng thuật ngữ domain và cụ thể hơn.
+rewrite_prompt = ChatPromptTemplate.from_template("""
+Bạn là chuyên gia tìm kiếm thông tin pháp lý.
+Hãy viết lại câu hỏi sau thành query tối ưu hơn,
+sử dụng thuật ngữ pháp lý chính xác.
+Câu hỏi gốc: {question}
+Query tối ưu:""")
+rewriter = rewrite_prompt | llm
+rewritten = rewriter.invoke({"question": "Cần gì để mở cty?"})
+# → "Điều kiện và thủ tục thành lập doanh nghiệp theo Luật DN 2020"
+Trade-off
+Thêm 1 LLM call (~100ms) nhưng cải thiện recall đáng kể cho user queries informal. Không cần nếu queries đã chuẩn (internal t ool, API).
+
+--- Slide 21 ---
+P H Ầ N  3  ·  H Y B R I D  S E A R C H
+Hybrid Search: Dense + Sparse
+RA G PI PE LI NE 20
+Kết hợp semantic search (dense, embeddings) và keyword search (sparse, BM25) — bắt được cả nghĩa lẫn từ khoá chính xác.
+from langchain_community.retrievers import BM25Retriever
+from langchain.retrievers import EnsembleRetriever
+dense_retriever = vectorstore.as_retriever(search_kwargs={"k": 5})
+bm25_retriever = BM25Retriever.from_documents(chunks, k=5)
+hybrid_retriever = EnsembleRetriever(
+retrievers=[bm25_retriever, dense_retriever],
+weights=[0.4, 0.6],   # BM25 40%, semantic 60%
+)
+results = hybrid_retriever.invoke("thành lập công ty TNHH")
+Khi nào dùng Hybrid
+Documents chứa proper nouns, mã số, số hiệu điều luật (BM25 bắt tốt). Queries ngắn, keyword -heavy. Domain pháp lý, y tế nơi exac t term 
+matching quan trọng.
+
+--- Slide 22 ---
+P H Ầ N  3  ·  R E - R A N K I N G
+Re-ranking: Cross-encoder cải thiện precision
+RA G PI PE LI NE 21
+Bi-encoder (embedding) nhanh nhưng rough — cross-encoder chậm nhưng đánh giá query -doc pair chính xác hơn nhiều.
+from sentence_transformers import CrossEncoder
+cross_encoder = CrossEncoder(
+"cross-encoder/ms-marco-MiniLM-L-6-v2")
+def rerank(query, docs, top_k=3):
+pairs = [(query, d.page_content) for d in docs]
+scores = cross_encoder.predict(pairs)
+ranked = sorted(zip(docs, scores),
+key=lambda x: x[1], reverse=True)
+return [doc for doc, s in ranked[:top_k]]
+Pipeline two -stage
+Stage 1: Bi-encoder retrieves top -10 (nhanh)
+Stage 2: Cross-encoder re-ranks top-10 → 
+chọn top-3 (chính xác)
+Tốn thêm ~50ms nhưng cải thiện precision 
+đáng kể.
+
+--- Slide 23 ---
+P H Ầ N  3  ·  S O  S Á N H
+Bi-encoder vs Cross-encoder
+RA G PI PE LI NE 22
+Bi-encoder (Embedding)
+Query và Document được encode ĐỘC LẬP thành 2 vectors → so 
+sánh bằng cosine/dot.
+Nhanh (pre-compute doc vectors) nhưng không thấy interaction giữa 
+query và doc.
+Cross-encoder (Re-ranker)
+Query và Document được encode CÙNG NHAU qua 1 Transformer → 
+output score trực tiếp.
+Chậm (không pre -compute được) nhưng chính xác hơn vì thấy full 
+interaction.
+Bi-encoder: filter 1M vectors xuống top -10 trong sub-millisecond. 
+Không thể dùng cross -encoder cho 1M docs vì quá chậm.
+Cross-encoder: re-rank 10 docs trong ~50ms. Chỉ cần chạy trên tập nhỏ.
+Kết hợp: tốc độ của bi -encoder + accuracy của cross -encoder.
+Vì sao kết hợp cả hai?
+
+--- Slide 24 ---
+04
+Generation
+Grounding prompt, citations, và structured output
+RA G PI PE LI NE 23
+
+--- Slide 25 ---
+P H Ầ N  4  ·  G R O U N D I N G
+Grounding: Bám sát tài liệu, không bịa
+RA G PI PE LI NE 24
+Grounding prompt yêu cầu LLM CHỈ trả lời từ tài liệu cung cấp — không dùng kiến thức nội tại. Nếu không có thông tin → nói rõ th ay vì bịa.
+rag_prompt = ChatPromptTemplate.from_template("""
+Bạn là trợ lý pháp lý chuyên về luật doanh nghiệp Việt Nam.
+CHỈ trả lời dựa trên TÀI LIỆU được cung cấp bên dưới.
+Nếu thông tin không có trong tài liệu, hãy nói rõ:
+"Thông tin này không có trong tài liệu".
+TÀI LIỆU:
+{context}
+CÂU HỎI: {question}
+Trả lời bằng tiếng Việt, trích dẫn điều khoản khi có thể:""")
+
+--- Slide 26 ---
+P H Ầ N  4  ·  C O N T E X T
+Format Context: Ghép chunks vào prompt
+RA G PI PE LI NE 25
+def format_context(docs):
+return "\n\n---\n\n".join([
+f"[Nguồn: {doc.metadata.get('source', '?')}, "
+f"Trang {doc.metadata.get('page', '?')}] \n"
+f"{doc.page_content}"
+for doc in docs
+])
+# Kết quả:
+# [Nguồn: luat-dn-2020.pdf, Trang 12]
+# Điều 14. Công ty TNHH có từ 2 đến 50...
+# ---
+# [Nguồn: luat-dn-2020.pdf, Trang 35]
+# Điều 46. Thành viên góp vốn...
+Vì sao có nguồn?
+Nguồn cho phép LLM trích dẫn — "Theo 
+Điều 14 (Trang 12)" — tăng tính tin cậy của 
+câu trả lời.
+Separator ---
+Phân tách rõ ràng giữa các chunks — giúp 
+LLM nhận ra đây là các nguồn riêng biệt, 
+không phải 1 đoạn liên tục.
+
+--- Slide 27 ---
+P H Ầ N  4  ·  C I T A T I O N S
+Structured Output: Trả lời + Trích dẫn
+RA G PI PE LI NE 26
+from pydantic import BaseModel
+class AnswerWithCitations(BaseModel):
+answer: str
+citations: list[dict]
+# [{"text": "...", "source": "...", "page": 5}]
+confidence: str  # "high" | "medium" | "low"
+structured_llm = llm.with_structured_output(
+AnswerWithCitations)
+result = (citation_prompt | structured_llm).invoke({
+"context": format_context(docs),
+"question": query
+})
+with_structured_output
+LangChain tự handle JSON schema + parsing 
+— LLM trả về Pydantic object typed, không 
+cần parse thủ công.
+confidence score
+LLM tự đánh giá độ tin cậy dựa trên 
+coverage của tài liệu — giúp UI hiển thị 
+warning khi low.
+
+--- Slide 28 ---
+05
+Full Pipeline & Debug
+End-to-end code và chiến lược debugging
+RA G PI PE LI NE 27
+
+--- Slide 29 ---
+P H Ầ N  5  ·  F U L L  P I P E L I N E
+RAG End-to-End với LangChain (Ingestion)
+RA G PI PE LI NE 28
+from langchain_community.document_loaders import PyPDFDirectoryLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import Chroma
+# ====== INGESTION ======
+loader = PyPDFDirectoryLoader("./legal_pdfs/")
+docs = loader.load()
+splitter = RecursiveCharacterTextSplitter(
+chunk_size=512, chunk_overlap=64)
+chunks = splitter.split_documents(docs)
+embedding = HuggingFaceEmbeddings(
+model_name="intfloat/multilingual-e5-large",
+encode_kwargs={"normalize_embeddings": True})
+vectorstore = Chroma.from_documents(
+chunks, embedding, persist_directory="./db")
+
+--- Slide 30 ---
+P H Ầ N  5  ·  F U L L  P I P E L I N E
+RAG End-to-End với LangChain (Retrieval & Generation)
+RA G PI PE LI NE 29
+from langchain_openai import ChatOpenAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
+from langchain_core.output_parsers import StrOutputParser
+retriever = vectorstore.as_retriever(search_kwargs={"k": 5})
+prompt = ChatPromptTemplate.from_template("""
+Trả lời câu hỏi dựa trên tài liệu pháp lý sau.
+Nếu không có thông tin, nói rõ \"Không tìm thấy\".
+Tài liệu: {context}
+Câu hỏi: {question}""")
+llm = ChatOpenAI(model="gpt -4o-mini", temperature=0)
+rag_chain = (
+{"context": retriever | (lambda docs: " \n".join(
+d.page_content for d in docs)),
+"question": RunnablePassthrough()}
+| prompt | llm | StrOutputParser())
+
+--- Slide 31 ---
+P H Ầ N  5  ·  L C E L
+LCEL Chain: Hiểu luồng dữ liệu
+RA G PI PE LI NE 30
+LangChain Expression Language (LCEL) dùng pipe operator | để nối các bước. Mỗi bước nhận output của bước trước làm input.
+rag_chain = {"context": retriever | format, "question": passthrough}
+| prompt       # ChatPromptTemplate → format thành messages
+| llm          # ChatOpenAI → generate response
+| StrOutputParser()  # Extract text từ AIMessage
+1
+Input: string
+"Điều kiện thành lập 
+cty TNHH?" →
+2
+Dict: context + 
+question
+context = 5 chunks 
+joined
+question = query gốc
+→
+3
+Prompt → Messages
+System + Human 
+message với context và 
+question
+→
+4
+LLM → AIMessage
+GPT-4o-mini trả lời 
+dựa trên context →
+5
+Parser → string
+Extract .content từ 
+AIMessage
+
+--- Slide 32 ---
+P H Ầ N  5  ·  D E B U G
+Debugging RAG: Khi nào sai ở đâu?
+RA G PI PE LI NE 31
+Khi RAG trả lời sai, debug theo thứ tự từ dưới lên — Retrieval trước, Generation sau.
+1. Retrieval — chunks có relevant không?
+retriever.invoke(query) → in ra 5 chunks. Nếu không relevant → vấn 
+đề ở indexing hoặc chunking.
+2. Chunking — chunk đủ context không?
+Chunk bị cắt giữa câu? → tăng chunk_size. Chunk quá dài? → giảm. Thử 
+semantic chunking.
+3. Embedding — model có phù hợp không?
+Thử model khác (BGE -M3 thay vì e5 -large). Check similarity scores —
+nếu thấp đều → model không bắt được ngữ nghĩa.
+4. Prompt — LLM có bị "lạc" không?
+Prompt quá lỏng → model bịa. Prompt quá chặt → model từ chối trả 
+lời. Thêm constraint rõ hơn.
+
+--- Slide 33 ---
+P H Ầ N  5  ·  T Ổ N G  K Ế T
+Các quyết định quan trọng khi xây RAG
+RA G PI PE LI NE 32
+Bước Lựa chọn Khuyến nghị
+Loader PyPDF, Unstructured, LlamaParse PyPDF cho PDF đơn giản; LlamaParse cho phức tạp
+Chunk size 256 – 1024 chars 512 + overlap 64 là điểm khởi đầu
+Chunking Fixed / Semantic / Structure -aware Fixed trước; Semantic khi quality chưa đủ; Luôn sử dụng Contextual
+Embedding OpenAI / BGE -M3 / e5-large BGE-M3 cho tiếng Việt self -hosted
+Retrieval Semantic / Hybrid Hybrid khi có proper nouns, mã số
+Re-ranking Cross-encoder Thêm khi precision chưa đủ
+top_k 3 – 10 Bắt đầu k=5; tăng nếu cần nhiều context
+
+--- Slide 34 ---
+P H Ầ N  5  ·  E V A L U A T I O N
+Đánh giá chất lượng RAG: Metrics
+RA G PI PE LI NE 33
+RAG có nhiều thành phần — cần đánh giá riêng từng thành phần để biết điểm yếu nằm ở đâu.
+Metric Đo gì Công cụ
+Context Precision Retriever có tìm đúng chunks liên quan không? RAGAS, manual review
+Context Recall Retriever có bỏ sót chunks quan trọng không? RAGAS, golden dataset
+Faithfulness LLM trả lời có bám sát context được cung cấp không? RAGAS, LLM-as-judge
+Answer Relevancy Câu trả lời có thực sự trả lời câu hỏi không? RAGAS, human eval
+RAGAS Framework
+RAGAS (Retrieval Augmented Generation Assessment) tự động đánh giá cả 4 metrics trên bằng LLM -as-judge. Chạy trên golden dataset (question + 
+ground truth answer) để monitor chất lượng RAG theo thời gian.
+
+--- Slide 35 ---
+P H Ầ N  5  ·  P R O D U C T I O N
+RAG trong Production: Những điều cần lưu ý
+RA G PI PE LI NE 34
+Incremental Indexing
+Không re-index toàn bộ mỗi khi có tài liệu 
+mới — chỉ thêm chunks mới vào DB.
+Check duplicate trước khi add (hash 
+content).
+Cần strategy cho tài liệu cập nhật 
+(versioning hoặc delete + re -index).
+Latency Budget
+Embed query: ~100ms
+Vector search: ~200ms
+Re-ranking: ~500ms
+LLM generation: >2.5s
+Tổng: ~4s.
+Query rewriting thêm >1s — cân nhắc khi 
+cần UX nhanh.
+Guardrails
+Content filtering: chặn câu hỏi ngoài phạm 
+vi.
+Token budget: giới hạn context length để 
+tránh exceed.
+Fallback: khi confidence thấp → chuyển 
+sang human agent.
+Logging: log query + retrieved chunks + 
+answer cho audit.
+
+--- Slide 36 ---
+P H Ầ N  5  ·  S O  S Á N H
+RAG vs Fine-tuning vs Long Context
+RA G PI PE LI NE 35
+Tiêu chí RAG Fine-tuning Long Context Window
+Kiến thức mới Real-time Tích hợp vào weights Nhồi vào prompt
+Chi phí setup Trung bình Cao Thấp
+Chi phí inference Trung bình Thấp Cao (many tokens)
+Accuracy Cao (có dẫn nguồn) Cao (nếu đủ data) Giảm khi context quá dài
+Update dữ liệu Thêm vào vector DB Train lại Thay đổi prompt
+Khi nào dùng Cần trích dẫn, data thay đổi Thay đổi hành vi model Corpus nhỏ (< 100 trang)
+Kết hợp
+Production thường kết hợp: Fine -tune model nhỏ cho domain -specific style + RAG cho kiến thức cập nhật + guardrails cho safety.
+
+--- Slide 37 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+RA G PI PE LI NE 36
+Khái niệm Key Points
+RAG Retrieve → Augment → Generate — tìm rồi mới trả lời, giảm hallucination
+Ingestion Load → Chunk → Enrich → Index — chạy 1 lần, quyết định 80% chất lượng
+Chunking 512 chars + 64 overlap là default; semantic/structure khi cần chất lượng cao hơn
+Hybrid Search Dense (semantic) + Sparse (BM25) — bắt cả nghĩa lẫn exact keywords
+Re-ranking Cross-encoder re-rank top-10 → top-3 — chậm hơn nhưng chính xác hơn bi -encoder
+Grounding Prompt yêu cầu CHỈ trả lời từ tài liệu, nói rõ khi không có thông tin
+Debug Retrieval → Chunking → Embedding → Prompt — debug từ dưới lên
+Thông điệp cốt lõi
+RAG là kỹ thuật quan trọng nhất để LLM "nói có sách, mách có chứng" — biến model thành trợ lý tham khảo tài liệu thực.
+
+--- Slide 38 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Ingestion, Retrieval, Generation, hay debugging RAG đều hoan nghênh.
+RA G PI PE LI NE 37
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  I N G E S T I O N
+Câu hỏi phỏng vấn — Ingestion Pipeline
+RA G PI PE LI NE 38
+Q1 Giải thích vì sao chất lượng RAG phụ thuộc 80% vào Ingestion. Đưa ra ví dụ cụ thể khi chunking kém dẫn đến retrieval sai.
+Q2 So sánh Fixed-size chunking, Semantic chunking, và Structure -aware chunking. Khi nào bạn chuyển từ Fixed -size sang phương pháp k hác?
+Q3 chunk_size=512, chunk_overlap=64 là giá trị mặc định. Trong tình huống nào bạn sẽ tăng hoặc giảm chunk_size? Overlap ảnh hưởn g gì?
+Q4 Metadata enrichment giúp gì cho retrieval? Đưa ra ví dụ cụ thể khi không có metadata filter dẫn đến kết quả sai.
+Q5 Bạn cần index 10.000 trang PDF pháp lý tiếng Việt. Mô tả pipeline ingestion bạn sẽ xây: loader, chunking strategy, embedding model, vector 
+DB.
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  R E T R I E V A L
+Câu hỏi phỏng vấn — Retrieval & Re-ranking
+RA G PI PE LI NE 39
+Q1 User hỏi "cần gì để mở cty" nhưng retriever trả về chunks không liên quan. Bạn debug và fix theo những bước nào?
+Q2 Hybrid search kết hợp dense và sparse retrieval với weights [0.4, 0.6]. Giải thích vì sao cần cả hai và cách chọn weights.
+Q3 So sánh bi-encoder và cross -encoder. Vì sao không dùng cross -encoder cho toàn bộ 1M vectors? Vì sao cần kết hợp cả hai?
+Q4 Query rewriting dùng LLM viết lại query. Nêu trade -off và tình huống nào nên/không nên dùng.
+Q5 Re-ranking top-10 xuống top-3 cải thiện precision nhưng có thể loại bỏ documents quan trọng. Bạn xử lý rủi ro này như thế nào?
+
+--- Slide 41 ---
+M O C K  I N T E R V I E W  ·  G E N E R A T I O N  &  P R O D U C T I O N
+Câu hỏi phỏng vấn — Generation & Debug
+RA G PI PE LI NE 40
+Q1 Grounding prompt yêu cầu LLM "chỉ trả lời từ tài liệu". Nhưng LLM vẫn hallucinate trong một số trường hợp. Vì sao và cách giả m thiểu?
+Q2 Thiết kế hệ thống trả lời kèm trích dẫn nguồn (citations) cho ứng dụng pháp lý. Bạn sẽ dùng structured output như thế nào?
+Q3 RAG pipeline của bạn chạy tốt trên test set nhưng kém trên production queries. Đâu có thể là nguyên nhân và bạn debug như thế nào?
+Q4 So sánh RAG với fine -tuning. Khi nào nên dùng RAG, khi nào nên fine -tune, khi nào kết hợp cả hai?
+Q5 Thiết kế RAG cho chatbot nội bộ doanh nghiệp phục vụ 500 nhân viên, hỏi đáp về quy trình HR, tài liệu nội bộ, và chính sách. Mô tả kiến trúc 
+end-to-end.

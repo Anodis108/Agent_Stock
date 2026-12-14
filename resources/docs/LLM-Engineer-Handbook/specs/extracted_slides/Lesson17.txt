@@ -1,0 +1,566 @@
+--- Slide 1 ---
+M O D U L E  I I I
+LLMOps Overview &
+Prompt Management
+Quản lý prompt như code: versioning, registry, và A/B testing trên traffic thật.
+Chương trình đào tạo AI Engineer  |  2026
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I I ·  LL MOPS 02
+01 Phân biệt LLMOps vs MLOps
+Không có vòng lặp retrain — artifact chính là prompt 
++ config + eval set.
+02 Hiểu vì sao Prompt cần quản lý như Code
+Versioning, metadata, changelog — tránh prompt 
+hardcode rải rác không kiểm soát được.
+03 Xây dựng Prompt Registry
+Interface get()/render() thống nhất, git -based hoặc 
+hosted, có fallback an toàn.
+04 Chạy A/B T est Prompt
+Traffic splitting sticky theo user, đo primary + 
+guardrail metrics trước khi rollout.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I I ·  LL MOPS 03
+PH Ầ N  1 LLMOps vs MLOps
+Điểm giống, điểm khác cốt lõi, Continuous Training
+PH Ầ N  2 Vì sao Prompt cần Quản lý
+Triệu chứng prompt hardcode, hệ quả, nguyên tắc
+PH Ầ N  3 Versioning & Templates
+Semantic versioning, template engine, metadata
+PH Ầ N  4 Prompt Registry
+Git-based vs Hosted, interface tối thiểu, fallback
+PH Ầ N  5 A/B Testing
+Traffic splitting, sticky assignment, đọc kết quả
+PH Ầ N  6 Hands-on
+Prompt registry cho Vietnamese RAG assistant
+
+--- Slide 4 ---
+01
+LLMOps vs MLOps
+Hai câu hỏi trung tâm của Module III
+MODUL E I I I ·  LL MOPS 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  C Â U  H Ỏ I  T R U N G  T Â M
+Hai Câu Hỏi Nền Tảng của Module này
+MODUL E I I I ·  LL MOPS 05
+1. LLMOps khác MLOps ở đâu?
+Không có vòng lặp retrain.
+Artifact chính KHÔNG PHẢI model weights — mà là prompt + config 
++ eval set.
+Đây là khác biệt cấu trúc, không chỉ khác biệt công cụ.
+2. Vì sao Prompt cần quản lý như Code?
+Prompt hardcode rải rác → không ai biết version nào đang chạy 
+production.
+Không rollback được, không A/B test được.
+Sau bài này: có prompt registry versioning + A/B test chạy được.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  P I P E L I N E
+MLOps Pipeline vs LLMOps Pipeline
+MODUL E I I I ·  LL MOPS 06
+MLOPS:
+Data → Train model → Evaluate → Register weights → Deploy
+⌐-- drift --⌐ (quay lại Train)
+LLMOPS:
+Prompt + RAG + config → Evaluate → Register prompt version → Deploy
+⌐-- log lỗi --⌐ (quay lại Prompt)
+Điểm giống nhau
+Cả hai đều là "đưa mô hình vào production và giữ nó chạy tốt": versioning artifact, test trước khi deploy, monitor sau khi de ploy, có đường rollback.
+Khác biệt nằm ở BẢN CHẤT của artifact và vòng lặp cải tiến — không phải ở mục tiêu.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  S O  S Á N H
+Bảng So Sánh Chi Tiết (1/2)
+MODUL E I I I ·  LL MOPS 07
+Trục MLOps LLMOps
+Artifact chính Model weights (hàng trăm MB –GB) Prompt + config (vài KB), RAG index
+"Training" Bắt buộc, tốn GPU, tính giờ –ngày Thường không có; cải tiến = sửa prompt/RAG/eval
+Vòng lặp cải tiến Data mới → retrain → redeploy (ngày –tuần) Sửa prompt → eval → deploy (phút –giờ)
+Nguồn regression Data drift, distribution shift Đổi model provider, sửa 1 dòng prompt, provider tự cập nhật 
+model
+
+--- Slide 8 ---
+P H Ầ N  1  ·  S O  S Á N H
+Bảng So Sánh Chi Tiết (2/2)
+MODUL E I I I ·  LL MOPS 08
+Trục MLOps LLMOps
+Evaluation Metric số học ổn định (accuracy, F1, AUC) Không có accuracy đơn giản; LLM -as-judge, RAGAS, non -
+deterministic
+CI Data validation, model validation Prompt lint, eval gate, regression test
+Rollback Trỏ về weights version cũ Trỏ về prompt version cũ (+ image cũ nếu code đổi)
+Monitoring Prediction drift, feature drift Cost/token, hallucination rate, latency, user feedback
+
+--- Slide 9 ---
+P H Ầ N  1  ·  C O N T I N U O U S  T R A I N I N G
+Vì sao Continuous Training thường KHÔNG áp dụng cho LLM App
+MODUL E I I I ·  LL MOPS 09
+Trong MLOps, CT (tự động retrain khi có data mới) là 1 trụ cột. Với hầu hết LLM app xây trên API hoặc model có sẵn, bạn KHÔNG retrain.
+Thay vì retrain, bạn làm gì?
+Sửa prompt.
+Sửa retrieval (chunking, embedding, hybrid search).
+Thêm few-shot examples.
+Tất cả đều KHÔNG cần GPU, KHÔNG cần training loop.
+Nếu dự án CÓ fine-tuning?
+Coi nó như 1 NHÁNH PHỤ chạy tách khỏi vòng lặp prompt.
+LoRA (Module I, Bài 3) vẫn có vòng lặp train riêng — nhưng đó không 
+phải vòng lặp CHÍNH của LLMOps hàng ngày.
+Ghi nhớ cốt lõi Phần 1
+LLMOps nhanh hơn MLOps không phải vì công cụ tốt hơn — mà vì ĐƠN VỊ THAY ĐỔI nhỏ hơn nhiều: vài KB text thay vì hàng GB weights.
+
+--- Slide 10 ---
+02
+Vì sao Prompt cần được Quản lý
+Triệu chứng, hệ quả, và nguyên tắc cốt lõi
+MODUL E I I I ·  LL MOPS 10
+
+--- Slide 11 ---
+P H Ầ N  2  ·  T R I Ệ U  C H Ứ N G
+Triệu chứng của "Prompt không được Quản lý"
+MODUL E I I I ·  LL MOPS 11
+# rag_service.py - prompt nằm ngay trong code, giữa logic
+def answer(question: str, context: str) -> str:
+prompt = f"""Bạn là trợ lý pháp lý. Dựa vào tài liệu sau, trả lời câu hỏi.
+Nếu không có thông tin, nói "Tôi không tìm thấy".
+Tài liệu:
+{context}
+Câu hỏi: {question}"""
+return llm(prompt)
+Vấn đề không nằm ở CHẤT LƯỢNG prompt này
+Prompt này có thể hoạt động tốt. Vấn đề là nó SỐNG Ở ĐÂU: hardcode giữa business logic, không định danh, không version — hệ thống lớn dần sẽ 
+bộc lộ hệ quả ở slide sau.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  H Ệ  Q U Ả
+6 Vấn đề khi Hệ thống Lớn lên
+MODUL E I I I ·  LL MOPS 12
+Vấn đề Hệ quả
+Prompt trộn lẫn với code Đổi 1 từ trong prompt = deploy lại toàn bộ service
+Không có version "Tuần trước tốt hơn" — không biết đã đổi gì, không so được
+Copy-paste giữa nhiều service Cùng 1 prompt tồn tại 4 bản hơi khác nhau, sửa chỗ này quên chỗ kia
+Không tách được người sửa PM muốn chỉnh giọng văn phải nhờ engineer sửa code
+Không A/B test được Muốn thử prompt mới phải deploy, không chạy song song 2 bản
+Không rollback nhanh Prompt mới gây hồi quy 2h sáng — phải revert commit + build + deploy
+
+--- Slide 13 ---
+P H Ầ N  2  ·  N G U Y Ê N  T Ắ C
+Nguyên tắc cốt lõi của Prompt Management
+MODUL E I I I ·  LL MOPS 13
+Prompt là ARTIFACT PRODUCTION, không phải hằng số trong code.
+Nó cần 5 thứ, giống như mọi artifact production khác
+Định danh (name) — biết đang nói về prompt nào.
+Version — biết đang chạy bản nào, so sánh được giữa các bản.
+Metadata — model target, owner, eval score, status.
+Lịch sử thay đổi (changelog) — biết đã đổi gì và VÌ SAO.
+Cơ chế load động — đổi version không cần deploy lại code.
+
+--- Slide 14 ---
+03
+Prompt Versioning & Templates
+Semantic versioning, template engine, metadata
+MODUL E I I I ·  LL MOPS 14
+
+--- Slide 15 ---
+P H Ầ N  3  ·  T Á C H  P R O M P T
+Tách Prompt ra khỏi Code
+MODUL E I I I ·  LL MOPS 15
+Prompt sống trong file riêng (hoặc registry), code chỉ tham chiếu TÊN + VERSION.
+# prompts/rag_answer/v2.yaml
+name: rag_answer
+version: 2
+model: claude-sonnet-5
+description: "Trợ lý pháp lý RAG - thêm ràng buộc trích dẫn điều luật"
+owner: hung@lingolab.vn
+created: 2026-09-01
+changelog: "v1 -> v2: bắt buộc trích số điều luật; thêm câu từ chối khi thiếu context"
+eval_score: 0.87   # điểm eval subset gần nhất, xem Bài 2
+template: |
+Bạn là trợ lý pháp lý. Chỉ dùng thông tin trong <tai_lieu>.
+Nếu không đủ thông tin, trả lời đúng câu: "Tôi không tìm thấy..."
+Khi trích dẫn, ghi rõ số điều luật.
+<tai_lieu>{context}</tai_lieu>
+Câu hỏi: {question}
+
+--- Slide 16 ---
+P H Ầ N  3  ·  S E M A N T I C  V E R S I O N I N G
+Semantic Versioning cho Prompt
+MODUL E I I I ·  LL MOPS 16
+Loại thay đổi Bump Ví dụ
+Major — đổi hành vi, format, contract v1 → v2 Đổi từ trả lời tự do sang JSON; đổi ngôn ngữ; đổi persona
+Minor — tinh chỉnh, không đổi contract v2 → v2.1 Sửa câu chữ, thêm 1 few -shot, siết ràng buộc nhỏ
+Patch — sửa lỗi chính tả, khoảng trắng v2.1 → v2.1.1 Không ảnh hưởng hành vi
+Quy ước đơn giản hoá cho lớp học
+Chỉ dùng số nguyên tăng dần (v1, v2, v3) — mỗi thay đổi CÓ Ý NGHĨA là 1 version mới, kèm changelog. Không cần phân biệt major/mi nor/patch chi 
+tiết trong bài tập.
+
+--- Slide 17 ---
+P H Ầ N  3  ·  T E M P L A T E  E N G I N E
+Template + Biến: Tách Cố định khỏi Động
+MODUL E I I I ·  LL MOPS 17
+Tách PHẦN CỐ ĐỊNH (instruction, ràng buộc) khỏi PHẦN ĐIỀN ĐỘNG (context, câu hỏi, few -shot).
+# prompt_registry/render.py
+from string import Template
+# hoặc jinja2 nếu cần logic (vòng lặp few -shot, điều kiện)
+def render(template: str, **kwargs) -> str:
+missing = [k for k in _required_vars(template) if k not in kwargs]
+if missing:
+raise ValueError(f"Thiếu biến khi render prompt: {missing}")
+return Template(template).substitute(**kwargs)
+Ghi nhớ
+90% lỗi prompt production là "quên truyền biến" hoặc đổi tên biến trong template mà quên sửa code. _required_vars() + check C I lint chặn được 
+gần hết.
+
+--- Slide 18 ---
+P H Ầ N  3  ·  M E T A D A T A
+Metadata cần lưu cùng mỗi Version
+MODUL E I I I ·  LL MOPS 18
+model
+Prompt tối ưu cho model NÀO — Claude Sonnet 5 khác GPT -4o về 
+cách viết instruction hiệu quả nhất.
+owner
+Ai chịu trách nhiệm khi prompt này có vấn đề — không để "mồ côi" 
+không ai maintain.
+eval_score + changelog
+Điểm eval subset gần nhất (Bài 2) + link tới eval run.
+Changelog giải thích VÌ SAO đổi, không chỉ đổi gì.
+status
+draft / staging / production / deprecated — biết version nào đang chạy 
+thật, version nào đang thử nghiệm.
+
+--- Slide 19 ---
+04
+Prompt Registry
+Git-based vs Hosted — nơi lưu và quản lý prompt
+MODUL E I I I ·  LL MOPS 19
+
+--- Slide 20 ---
+P H Ầ N  4  ·  K H Á I  N I Ệ M
+Prompt Registry là gì?
+MODUL E I I I ·  LL MOPS 20
+Registry = nơi lưu TẤT CẢ prompt version + metadata,
+có API để code load theo tên/version, và (lý tưởng) có UI để so sánh.
+2 hướng tiếp cận chính
+Git-based: prompt sống trong file YAML/Jinja trong repo, version = git commit/tag, review qua Pull Request.
+Hosted: dịch vụ ngoài có DB + UI (LangSmith Prompt Hub, PromptLayer, Langfuse Prompts), app gọi API load lúc runtime.
+
+--- Slide 21 ---
+P H Ầ N  4  ·  2  H Ư Ớ N G
+Git-based vs Hosted: Luồng hoạt động
+MODUL E I I I ·  LL MOPS 21
+GIT-BASED:
+prompts/*.yaml trong repo → Review qua PR → Version = git commit/tag
+→ App load từ file lúc build/khởi động
+HOSTED:
+UI: sửa prompt, so sánh version → Prompt Hub / PromptLayer / Langfuse
+→ App gọi API load prompt lúc runtime
+Khác biệt cốt lõi nằm ở THỜI ĐIỂM load
+Git-based: prompt "đóng băng" vào code lúc BUILD — đổi prompt = đổi code = deploy lại.
+Hosted: prompt tải lúc RUNTIME — đổi prompt KHÔNG cần deploy lại, nhưng phụ thuộc registry còn sống.
+
+--- Slide 22 ---
+P H Ầ N  4  ·  S O  S Á N H
+So sánh Chi tiết Git-based vs Hosted
+MODUL E I I I ·  LL MOPS 22
+Git-based Hosted
+Nơi lưu File YAML/Jinja trong repo Dịch vụ ngoài, có DB + UI
+Version Git commit/tag Version tự động trong hệ thống
+Review Qua PR (diff rõ ràng, có CI) Qua UI, một số hỗ trợ approval
+Ai sửa được Ai biết Git (thường engineer) Cả non-engineer qua UI
+Đổi không cần deploy? Không Có — app pull version mới lúc runtime
+Phụ thuộc ngoài Không Có — registry down cần fallback cache
+Phù hợp Team nhỏ, prompt gắn chặt code Team có PM/nhiều người chỉnh, cần đổi nhanh
+
+--- Slide 23 ---
+P H Ầ N  4  ·  I N T E R F A C E
+Interface Tối thiểu của một Registry
+MODUL E I I I ·  LL MOPS 23
+Dù chọn hướng nào, code CHỈ NÊN THẤY 1 interface — chi tiết bên trong (file hay API) bị che giấu hoàn toàn.
+# prompt_registry/__init__.py
+from functools import lru_cache
+class PromptRegistry:
+def get(self, name: str, version: int | str = "production") -> "Prompt":
+"""version có thể là số cụ thể (2) hoặc alias
+("production", "staging", "latest")."""
+...
+def render(self, name: str, version="production", **vars) -> str:
+p = self.get(name, version)
+return render(p.template, **vars)
+@lru_cache
+def registry() -> PromptRegistry:
+# đọc từ file (git-based) hoặc khởi tạo client (hosted)
+...
+
+--- Slide 24 ---
+P H Ầ N  4  ·  S Ử  D Ụ N G
+Dùng Registry trong Service — Không còn Hardcode
+MODUL E I I I ·  LL MOPS 24
+# Trong service - không còn prompt hardcode
+from prompt_registry import registry
+def answer(question: str, context: str) -> str:
+prompt = registry().render(
+"rag_answer", version="production",
+question=question, context=context,
+)
+return llm(prompt)
+So sánh trực tiếp với slide "Triệu chứng" (Phần 2)
+Cùng 1 hàm answer() — nhưng giờ prompt được TRUY XUẤT chứ không HARDCODE. Đổi prompt = đổi alias "production" trong registry, kh ông đổi 
+code này 1 dòng nào.
+
+--- Slide 25 ---
+P H Ầ N  4  ·  F A L L B A C K
+Registry Hosted cần Fallback
+MODUL E I I I ·  LL MOPS 25
+Nếu load prompt qua API lúc runtime, 1 sự cố của registry = TOÀN BỘ APP CHẾT.
+Nguyên tắc bắt buộc
+Luôn cache version "production" xuống đĩa/bộ nhớ.
+Dùng bản cache khi API lỗi — KHÔNG để app crash vì registry down.
+Ghi log MỖI KHI phải fallback — đây là tín hiệu cần điều tra.
+Đây là lý do Git-based đôi khi được chọn
+Git-based KHÔNG có single point of failure này — prompt đã "đóng 
+băng" vào deployment, registry ngoài không cần sống lúc runtime để 
+app hoạt động.
+Trade-off cần cân nhắc
+Hosted: đổi nhanh hơn nhưng thêm 1 external dependency runtime. Git -based: chậm hơn (cần deploy) nhưng không có rủi ro này.
+
+--- Slide 26 ---
+P H Ầ N  4  ·  B Ố  C Ụ C
+Git-based Registry: Bố cục Thư mục
+MODUL E I I I ·  LL MOPS 26
+prompts/
+rag_answer/
+v1.yaml
+v2.yaml
+v3.yaml
+production.txt      # chứa số "3" -> alias production trỏ v3
+query_rewrite/
+v1.yaml
+production.txt
+Đổi version production = sửa 1 dòng + PR
+production.txt chỉ chứa 1 số ("3"). Đổi production = sửa file này + Pull Request. Rollback = revert PR đó — đơn giản như revert bất kỳ thay đổi code 
+nào khác.
+
+--- Slide 27 ---
+05
+Prompt A/B Testing
+Kiểm chứng trên traffic thật trước khi rollout 100%
+MODUL E I I I ·  LL MOPS 27
+
+--- Slide 28 ---
+P H Ầ N  5  ·  K H I  N À O  C Ầ N
+Khi nào cần A/B Test Prompt?
+MODUL E I I I ·  LL MOPS 28
+Prompt mới đã qua eval gate (Bài 2) nhưng bạn vẫn muốn kiểm chứng trên TRAFFIC THẬT trước khi rollout 100%.
+Vì sao eval offline chưa đủ?
+Eval set là SAMPLE — không phủ hết mọi tình huống thực tế.
+User thật có thể phản ứng khác với distribution câu hỏi trong eval 
+set.
+Metric offline (eval score) không luôn tương quan hoàn hảo với 
+metric thật (thumbs -up rate, retention).
+A/B test = lớp kiểm chứng cuối cùng
+Chạy SONG SONG 2 version trên traffic thật, đo lường có kiểm soát, 
+trước khi cam kết 100% traffic cho version mới.
+
+--- Slide 29 ---
+P H Ầ N  5  ·  T R A F F I C  S P L I T T I N G
+Traffic Splitting: Sticky theo User
+MODUL E I I I ·  LL MOPS 29
+import hashlib
+def pick_prompt_version(user_id: str, experiment: dict) -> int:
+"""experiment = {"control": 2, "treatment": 3, "treatment_pct": 20}
+Sticky theo user_id: cùng user luôn thấy cùng version."""
+bucket = int(hashlib.sha256(user_id.encode()).hexdigest(), 16) % 100
+if bucket < experiment["treatment_pct"]:
+return experiment["treatment"]
+return experiment["control"]
+Vì sao hash user_id thay vì random mỗi request?
+Sticky assignment đảm bảo TRẢI NGHIỆM NHẤT QUÁN — cùng 1 user không bị nhảy qua lại giữa 2 version, và phân tích kết quả theo us er mới chính 
+xác.
+
+--- Slide 30 ---
+P H Ầ N  5  ·  S Ử  D Ụ N G
+Dùng trong Service + Log Version
+MODUL E I I I ·  LL MOPS 30
+version = pick_prompt_version(user_id, EXPERIMENT_RAG_ANSWER)
+prompt = registry().render("rag_answer", version=version, ...)
+# Ghi lại version vào trace/log để phân tích sau
+log.info("prompt_ab", user_id=user_id, prompt="rag_answer", version=version)
+Log version là bước KHÔNG THỂ bỏ qua
+Nếu không log version cho mỗi request, không thể nào phân tích được "version nào tạo ra kết quả nào" sau này. Đây chính là dữ liệu thô cho việc 
+đọc kết quả A/B test ở slide sau.
+
+--- Slide 31 ---
+P H Ầ N  5  ·  N G U Y Ê N  T Ắ C
+5 Nguyên tắc khi chạy A/B Test Prompt
+MODUL E I I I ·  LL MOPS 31
+Nguyên tắc Vì sao
+Sticky assignment theo user_id Trải nghiệm nhất quán; phân tích theo user mới đúng
+Bắt đầu nhỏ (5 –10% treatment) Giới hạn thiệt hại nếu prompt mới tệ hơn thực tế
+Định nghĩa primary metric TRƯỚC khi chạy Tránh "p-hacking" — nhìn 10 metric rồi chọn cái đẹp
+Theo dõi guardrail metrics Chất lượng tăng nhưng cost/latency/độ dài tăng → phải chặn
+Chạy đủ lâu để có significance Traffic thấp cần vài ngày; đừng kết luận sau 1 giờ
+
+--- Slide 32 ---
+P H Ầ N  5  ·  Đ Ọ C  K Ế T  Q U Ả
+Đọc kết quả A/B Test: Primary + Guardrail
+MODUL E I I I ·  LL MOPS 32
+Primary Metric
+Ví dụ: tỉ lệ thumbs -up, hoặc eval score trên sample production.
+Câu hỏi: Treatment có TỐT HƠN không? Chênh lệch có Ý NGHĨA 
+THỐNG KÊ không?
+Guardrail Metrics
+Cost/request, p95 latency, độ dài output trung bình.
+Câu hỏi: Các chỉ số này có XẤU ĐI QUÁ NGƯỠNG không — dù primary 
+metric có tốt hơn?
+Quyết định cuối
+Treatment thắng CẢ primary lẫn guardrail → promote thành production. Nếu không → giữ control, ghi lại bài học vào changelog ( Phần 3) — kể cả 
+thất bại cũng là dữ liệu quý.
+
+--- Slide 33 ---
+06
+Hands-on
+Prompt Registry
+MODUL E I I I ·  LL MOPS 33
+
+--- Slide 34 ---
+P H Ầ N  6  ·  B Ư Ớ C  1
+Bước 1 — Tách Prompt ra File
+MODUL E I I I ·  LL MOPS 34
+Dùng lại assistant từ Capstone Module I — bắt đầu bằng việc tách prompt hardcode ra khỏi service.
+Việc cần làm
+Tạo prompts/rag_answer/v1.yaml với prompt hiện tại của capstone.
+Viết prompt_registry tối thiểu (git -based): get(), render(), alias production đọc từ production.txt.
+Thay chỗ hardcode trong service bằng registry().render("rag_answer", ...).
+Đây chính là refactor, không phải viết mới
+Bạn không viết lại logic RAG — chỉ DI CHUYỂN prompt ra khỏi code và thay bằng 1 lời gọi registry. Hành vi hệ thống không đổi, nh ưng giờ đã có thể 
+version.
+
+--- Slide 35 ---
+P H Ầ N  6  ·  B Ư Ớ C  2
+Bước 2 — Tạo Version mới + Diff
+MODUL E I I I ·  LL MOPS 35
+Việc cần làm
+Tạo v2.yaml: thêm ràng buộc "bắt buộc trích số điều luật" và câu từ chối chuẩn khi thiếu context.
+git diff giữa v1 và v2.
+Điền changelog giải thích VÌ SAO đổi — không chỉ đổi gì.
+Đây chính là kỹ năng cốt lõi của Phần 3
+git diff cho bạn thấy CHÍNH XÁC những gì thay đổi giữa 2 version — đây là lợi ích trực tiếp của việc tách prompt ra file riêng t hay vì hardcode trong 
+code lẫn với logic khác.
+
+--- Slide 36 ---
+P H Ầ N  6  ·  B Ư Ớ C  3
+Bước 3 — So sánh Hai Version
+MODUL E I I I ·  LL MOPS 36
+Việc cần làm
+Lấy 5 câu hỏi từ tài liệu pháp lý.
+Chạy assistant với version=1 rồi version=2, in output cạnh nhau.
+Ghi nhận: v2 có luôn trích điều luật không? Có từ chối đúng khi hỏi ngoài tài liệu không?
+Đây là A/B test "thủ công" ở quy mô nhỏ
+Trước khi làm A/B test tự động trên traffic thật (Phần 5), luôn nên tự tay so sánh output trên vài ví dụ — bắt được vấn đề rõ rà ng NHANH HƠN 
+nhiều so với chờ significance thống kê.
+
+--- Slide 37 ---
+P H Ầ N  6  ·  B Ư Ớ C  4
+Bước 4 (mở rộng) — A/B Scaffold
+MODUL E I I I ·  LL MOPS 37
+Việc cần làm
+Thêm pick_prompt_version() với treatment_pct=50.
+Log version đã chọn cho mỗi request.
+Chạy 20 câu hỏi, xác nhận phân bổ ~50/50 và STICKY theo user_id.
+Verify sticky assignment đúng cách
+Gọi lại CÙNG 1 user_id nhiều lần — phải luôn nhận cùng 1 version. Đây là cách kiểm tra nhanh rằng hash function trong pick_promp t_version() hoạt 
+động đúng như thiết kế ở Phần 5.
+
+--- Slide 38 ---
+P H Ầ N  6  ·  C H E C K L I S T
+Tiêu chí Hoàn thành Hands-on
+MODUL E I I I ·  LL MOPS 38
+– Không còn prompt hardcode trong service.
+– Có ≥ 2 version với changelog và metadata đầy đủ.
+– Đổi version production chỉ bằng sửa production.txt + không cần sửa code.
+– Rollback = revert 1 commit.
+– Có script so sánh output giữa 2 version.
+
+--- Slide 39 ---
+T Ổ N G  K Ế T
+Vòng lặp LLMOps Hoàn chỉnh
+MODUL E I I I ·  LL MOPS 39
+Sửa/thêm prompt → Version mới + changelog + metadata → Prompt Registry
+(git-based/hosted)
+Prompt Registry → Eval gate (Bài 2) →pass→ A/B test trên traffic thật
+A/B test →treatment thắng→ Promote → production alias
+A/B test →thua→ Giữ control, ghi bài học
+production →hồi quy→ Rollback = trỏ alias về version cũ
+Đây là workflow bạn sẽ dùng SUỐT Module III
+Bài 2 (Eval Pipelines) đào sâu bước "eval gate". Bài 6 (CI/CD) đào sâu cách tự động hoá toàn bộ vòng lặp này. Hôm nay bạn đã có nền tảng: registry 
++ versioning + A/B test cơ bản.
+
+--- Slide 40 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I I ·  LL MOPS 40
+Khái niệm Cốt lõi
+LLMOps vs MLOps Không retrain; artifact là prompt+config; vòng lặp tính bằng giờ
+Prompt versioning Semantic version + changelog giải thích "vì sao"; validate biến trong CI
+Prompt registry Git-based (mọi thay đổi qua PR) vs Hosted (đổi nhanh, cần fallback cache)
+Registry interface Code chỉ thấy get(name, version) / render(...); alias "production"
+A/B testing Sticky theo user_id; primary + guardrail metrics; bắt đầu nhỏ
+Thông điệp cốt lõi
+Prompt là artifact production — quản lý nó bằng kỷ luật giống hệt code: version, review, test, rollback.
+
+--- Slide 41 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về LLMOps vs MLOps, Prompt Registry, hay A/B Testing đều hoan nghênh.
+MODUL E I I I ·  LL MOPS 41
+
+--- Slide 42 ---
+M O C K  I N T E R V I E W  ·  L L M O P S  V S  M L O P S
+Câu hỏi phỏng vấn — LLMOps vs MLOps
+MODUL E I I I ·  LL MOPS 42
+Q1
+Sếp hỏi "LLMOps chỉ là MLOps đổi tên thôi phải không?" Bạn giải thích khác biệt cốt lõi thế nào, cụ thể về artifact và vòng l ặp?
+Q2
+Dự án của bạn có cả RAG (không train) và 1 model fine -tuned bằng LoRA. Continuous Training áp dụng cho phần nào, không áp dụng c ho 
+phần nào?
+Q3
+Nguồn regression trong LLMOps khác MLOps ở đâu? Cho ví dụ cụ thể 1 lỗi production do "provider âm thầm cập nhật model".
+Q4
+Vì sao Evaluation trong LLMOps không có "accuracy đơn giản" như MLOps? Điều này ảnh hưởng gì đến thiết kế CI?
+Q5
+Thiết kế quy trình rollback cho 1 LLM app dùng RAG + prompt template. Khác gì rollback model weights trong MLOps?
+
+--- Slide 43 ---
+M O C K  I N T E R V I E W  ·  V E R S I O N I N G  &  R E G I S T R Y
+Câu hỏi phỏng vấn — Prompt Versioning & Registry
+MODUL E I I I ·  LL MOPS 43
+Q1
+Prompt registry của bạn dùng git -based. PM muốn tự sửa prompt mà không cần biết Git. Bạn tư vấn giải pháp nào?
+Q2
+So sánh Git-based và Hosted registry. Với team 3 engineer, không có PM riêng, bạn chọn hướng nào và vì sao?
+Q3
+Giải thích vì sao _required_vars() + validate trong CI chặn được "90% lỗi prompt production". Cho ví dụ lỗi cụ thể.
+Q4
+Registry hosted của bạn bị down 10 phút. Nếu không có fallback cache, hậu quả là gì? Thiết kế cơ chế fallback cụ thể.
+Q5
+Bạn đang ở v3 của prompt rag_answer. v4 gây hồi quy nghiêm trọng lúc 2h sáng. Mô tả quy trình rollback cụ thể cho cả git -based và hosted.
+
+--- Slide 44 ---
+M O C K  I N T E R V I E W  ·  A / B  T E S T I N G
+Câu hỏi phỏng vấn — A/B Testing Prompt
+MODUL E I I I ·  LL MOPS 44
+Q1
+Vì sao cần sticky assignment theo user_id thay vì random mỗi request? Điều gì xảy ra nếu không sticky?
+Q2
+A/B test cho thấy treatment có primary metric (thumbs -up rate) cao hơn 5% nhưng cost/request cao hơn 40%. Bạn quyết định thế nào ?
+Q3
+Giải thích "p -hacking" trong ngữ cảnh A/B test prompt. Vì sao phải định nghĩa primary metric TRƯỚC khi chạy test?
+Q4
+Bạn bắt đầu A/B test với treatment_pct=5%. Sau 2 giờ, treatment có vẻ thắng rõ rệt. Có nên tăng ngay lên 100% không? Vì sao?
+Q5
+Thiết kế A/B test cho 1 thay đổi prompt làm giảm hallucination nhưng có thể làm câu trả lời ngắn hơn. Xác định primary metric và guardrail 
+metrics cụ thể.

@@ -1,0 +1,616 @@
+--- Slide 1 ---
+Embeddings &
+Vector Databases
+Từ khái niệm vector hoá ngữ nghĩa đến hạ tầng tìm kiếm hàng triệu vectors trong sub-millisecond.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+EM BEDDI NGS & VE CTOR DA TA BA SES 02
+01 Hiểu bản chất Embeddings
+Nắm được cơ chế ánh xạ text → vector, ý nghĩa của không gian 
+nhiều chiều, và vì sao vector gần nhau = nghĩa tương đồng.
+02 Chọn đúng Similarity Metric
+Phân biệt Cosine, Dot Product, Euclidean — biết khi nào dùng 
+metric nào cho task cụ thể.
+03 Hiểu nguyên lý ANN
+So sánh HNSW vs IVF về cơ chế, đặc điểm, và trade-off giữa 
+accuracy và speed.
+04 Chọn Vector DB phù hợp
+So sánh Chroma, FAISS, Qdrant, Pinecone, pgvector — có 
+framework để chọn DB cho mỗi dự án.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+EM BEDDI NGS & VE CTOR DA TA BA SES 03
+P H ẦN 1 Embeddings Khái niệm, models tiếng Việt, cách chọn model
+P H ẦN 2 Similarity Metrics Cosine, Dot Product, Euclidean và cách chọn
+P H ẦN 3 Approximate Nearest Neighbor HNSW , IVF — vì sao không dùng brute-force
+P H ẦN 4 Vector Databases Chroma, FAISS, Qdrant, Pinecone, pgvector
+
+--- Slide 4 ---
+01
+Embeddings
+Ánh xạ text → vector trong không gian nhiều chiều
+EM BEDDI NGS & VE CTOR DA TA BA SES 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  V Ấ N  Đ Ề
+Máy tính so sánh nghĩa như thế nào?
+EM BEDDI NGS & VE CTOR DA TA BA SES 05
+Keyword search chỉ khớp chuỗi ký tự — không hiểu ngữ nghĩa. Cần cách biểu diễn cho phép so sánh "ý nghĩa" của text.
+Keyword Search
+Query: "hợp đồng lao động"
+Match:  ✓ "hợp đồng lao động"
+✗ "thoả thuận làm việc"
+✗ "employment contract"
+Bỏ sót synonyms, đồng nghĩa, và ngôn ngữ khác — dù nghĩa gần như 
+giống hệt.
+Semantic Search (Embeddings)
+Query: "hợp đồng lao động"
+Match:  ✓ "hợp đồng lao động"
+✓ "thoả thuận làm việc"
+✓ "employment contract"
+So sánh theo ý nghĩa — bắt được synonyms, cross -lingual, và các diễn 
+đạt khác nhau của cùng một khái niệm.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  K H Á I  N I Ệ M
+Embeddings là gì?
+EM BEDDI NGS & VE CTOR DA TA BA SES 06
+Embedding là quá trình ánh xạ text → vector trong không gian nhiều chiều (thường 384 –3072 dims), sao cho text có nghĩa tương đồn g thì vector gần 
+nhau.
+"con chó"      → [0.2, 0.8, 0.1, ..., 0.4]   (768 dims)
+"chó cưng"     → [0.2, 0.7, 0.2, ..., 0.3]   ← GẦN với "con chó"
+"cún con"       → [0.3, 0.8, 0.1, ..., 0.4]   ← GẦN với "con chó"
+"xe hơi"        → [0.9, 0.1, 0.8, ..., 0.2]   ← XA với "con chó"
+"ô tô"          → [0.9, 0.2, 0.8, ..., 0.1]   ← GẦN với "xe hơi"
+Intuition
+Mỗi chiều của vector đại diện cho một "khía cạnh ngữ nghĩa" trừu tượng do model học được. Các text cùng chủ đề sẽ có giá trị tương tự ở các 
+chiều then chốt — nên chúng "tụ lại" trong không gian vector .
+
+--- Slide 7 ---
+P H Ầ N  1  ·  Ứ N G  D Ụ N G
+Embeddings dùng để làm gì?
+EM BEDDI NGS & VE CTOR DA TA BA SES 07
+Semantic Search
+Tìm document theo ý nghĩa thay vì keyword. Nền tảng của mọi hệ 
+thống tìm kiếm hiện đại.
+RAG (Retrieval Augmented Generation)
+Retrieve chunks liên quan từ vector DB → đưa vào prompt LLM → 
+generate câu trả lời có dẫn nguồn.
+Clustering & Classification
+Gom nhóm documents tương tự, phân loại category tự động, phát 
+hiện duplicates hoặc near -duplicates.
+Recommendation
+"Sản phẩm tương tự", "bài viết liên quan", "user có gu giống" — đều 
+dựa trên khoảng cách vector.
+
+--- Slide 8 ---
+P H Ầ N  1  ·  T O O L S
+Sentence-Transformers: Open-source Choice
+EM BEDDI NGS & VE CTOR DA TA BA SES 08
+from sentence_transformers import SentenceTransformer
+model = SentenceTransformer(
+"sentence-transformers/paraphrase-multilingual-mpnet-base-
+v2"
+)
+sentences = [
+"Hợp đồng lao động phải được ký kết bằng văn bản.",
+"Thoả thuận làm việc cần có chữ ký giấy tờ.",
+"Giá cổ phiếu VNM hôm nay tăng 2%.",
+]
+embeddings = model.encode(sentences)
+print(embeddings.shape)   # (3, 768)
+Ưu điểm
+Miễn phí, chạy local — không lộ dữ liệu ra 
+ngoài. Nhiều model đa ngôn ngữ.
+Cân nhắc
+Cần GPU cho throughput cao. Model nhỏ 
+hơn OpenAI, nhưng chất lượng đủ tốt cho 
+phần lớn use case.
+
+--- Slide 9 ---
+P H Ầ N  1  ·  T O O L S
+OpenAI Embeddings: Managed Service
+EM BEDDI NGS & VE CTOR DA TA BA SES 09
+from openai import OpenAI
+client = OpenAI()
+response = client.embeddings.create(
+model="text-embedding-3-small",   # 1536 dims, rẻ
+# model="text-embedding-3-large", # 3072 dims, chất
+input="Điều kiện thành lập công ty TNHH là gì?",
+)
+vector = response.data[0].embedding
+print(len(vector))   # 1536
+Ưu điểm
+Không cần GPU, API đơn giản, chất lượng 
+cao. Phù hợp startup và prototype nhanh.
+Cân nhắc
+Trả phí per-token, gửi data ra ngoài —
+không phù hợp cho dữ liệu nhạy cảm hoặc 
+compliance chặt.
+
+--- Slide 10 ---
+P H Ầ N  1  ·  T I Ế N G  V I Ệ T
+Embedding Models cho Tiếng Việt
+EM BEDDI NGS & VE CTOR DA TA BA SES 10
+Model Dims Đặc điểm
+intfloat/multilingual -e5-large 1024 Tốt cho tiếng Việt, open -source, phổ biến
+BAAI/bge-m3 1024 State-of-the-art multilingual, hỗ trợ dense + sparse
+keepitreal/vietnamese -sbert 768 Fine-tuned riêng cho tiếng Việt
+text-embedding -3-small (OpenAI) 1536 Trả phí, tiện dụng, chất lượng cao
+Khuyến nghị 2026
+BGE-M3 hiện là lựa chọn tốt nhất cho tiếng Việt open -source — hỗ trợ context dài (8192 tokens), multilingual mạnh, và có thể kết hợp dense + 
+sparse retrieval để tăng độ chính xác.
+
+--- Slide 11 ---
+P H Ầ N  1  ·  T I Ế N G  V I Ệ T
+BGE-M3: Khuyến nghị cho tiếng Việt
+EM BEDDI NGS & VE CTOR DA TA BA SES 11
+from FlagEmbedding import BGEM3FlagModel
+model = BGEM3FlagModel("BAAI/bge -m3", use_fp16=True)
+# Dense embeddings — dùng cho semantic search
+output = model.encode(
+["Luật Doanh nghiệp Việt Nam 2020"],
+batch_size=12,
+max_length=8192,
+)
+dense_vecs = output["dense_vecs"]
+print(dense_vecs.shape)   # (1, 1024)
+Context 8192 tokens
+Encode được cả văn bản dài (hợp đồng, 
+điều luật, tài liệu kỹ thuật) không cần 
+chunking gắt.
+Dense + Sparse
+Ngoài dense vector, BGE -M3 còn xuất 
+sparse vector — kết hợp cả 2 (hybrid search) 
+cho accuracy cao nhất.
+
+--- Slide 12 ---
+P H Ầ N  1  ·  D E C I S I O N
+Chọn Embedding Model như thế nào?
+EM BEDDI NGS & VE CTOR DA TA BA SES 12
+Tình huống Model khuyến nghị
+Prototype nhanh, không care chi phí nhỏ OpenAI text-embedding -3-small
+Production tiếng Việt, self -hosted BAAI/bge-m3
+Chất lượng cao nhất, sẵn sàng trả phí OpenAI text-embedding -3-large
+Đa ngôn ngữ tổng quát multilingual -e5-large
+Data cực nhạy cảm, on -premise bge-m3 hoặc vietnamese -sbert
+Best practice
+Luôn benchmark trên dữ liệu thực của bạn (không chỉ dùng leaderboard chung). Một model tốt trên MTEB có thể kém với domain củ a bạn.
+
+--- Slide 13 ---
+02
+Similarity Metrics
+Đo độ tương đồng giữa hai vectors
+EM BEDDI NGS & VE CTOR DA TA BA SES 13
+
+--- Slide 14 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+Đo "độ gần" giữa hai vectors
+EM BEDDI NGS & VE CTOR DA TA BA SES 14
+Có nhiều cách đo khoảng cách / độ tương đồng giữa hai vectors. Chọn đúng metric ảnh hưởng trực tiếp đến chất lượng retrieval.
+1
+Cosine
+Đo góc — không phụ thuộc độ dài. Default 
+cho text.
+→
+2
+Dot Product
+Nhanh nhất khi vectors đã normalize. Bằng 
+cosine trong trường hợp đó.
+→
+3
+Euclidean
+Đo khoảng cách trong không gian. Ít dùng 
+cho NLP .
+Điểm quan trọng
+Hầu hết embedding models modern đã L2 -normalize output → khi đó Cosine ≡ Dot Product, và Dot nhanh hơn. Kiểm tra model của bạn c ó 
+normalize hay không trước khi chọn metric.
+
+--- Slide 15 ---
+P H Ầ N  2  ·  M E T R I C S
+Cosine Similarity
+EM BEDDI NGS & VE CTOR DA TA BA SES 15
+Đo góc (theta) giữa 2 vectors — không phụ thuộc vào magnitude (độ dài).
+cosine_sim(A, B) = (A · B) / (|A| × |B|)
+Kết quả trong [-1, 1]:
+1.0  → giống hệt nhau (cùng hướng)
+0.0  → vuông góc (không liên quan)
+-1.0  → đối lập (ngược hướng)
+Đặc điểm
+Chuẩn hoá theo magnitude → so sánh chỉ về 
+HƯỚNG.
+Text "con chó" và "con chó" (nhắc lại 5 lần) có 
+cosine = 1 vì cùng hướng — dù magnitude khác 
+nhau.
+Dùng khi
+Vectors chưa được normalize và muốn so sánh hướng (ngữ nghĩa) chứ không phải độ lớn. Đây là DEFAULT cho semantic search text.
+
+--- Slide 16 ---
+P H Ầ N  2  ·  M E T R I C S
+Dot Product
+EM BEDDI NGS & VE CTOR DA TA BA SES 16
+Tổng của tích từng phần tử — nhanh nhất, không có phép chia hay square root.
+dot(A, B) = A ₁·B₁ + A₂·B₂ + ... + A ₙ·Bₙ
+= Σ (Aᵢ × Bᵢ)
+Nếu |A| = |B| = 1 (L2-normalized):
+dot(A, B) = cos(theta)
+→ Dot Product ≡ Cosine Similarity
+Vì sao nhanh nhất?
+Chỉ có phép nhân và cộng — không cần tính căn 
+bậc hai như Cosine.
+Với hàng triệu vectors, chênh lệch tốc độ đáng kể 
+— nhất là trên GPU/SIMD.
+Dùng khi
+Vectors đã được L2-normalized (hầu hết embedding models modern làm điều này). Đây là lựa chọn tối ưu cho production.
+
+--- Slide 17 ---
+P H Ầ N  2  ·  M E T R I C S
+Euclidean Distance
+EM BEDDI NGS & VE CTOR DA TA BA SES 17
+Khoảng cách hình học giữa 2 điểm trong không gian — như đo bằng thước.
+euclidean(A, B) = √Σ (Aᵢ - Bᵢ)²
+Kết quả trong [0, ∞):
+0    → giống hệt nhau
+lớn  → khác biệt lớn
+Phụ thuộc VÀO CẢ HƯỚNG lẫn MAGNITUDE.
+Vì sao ít dùng cho NLP?
+Text embeddings quan tâm đến "ý nghĩa" (hướng) 
+chứ không phải "độ mạnh" (magnitude).
+Euclidean bị lệch khi các vectors có magnitude 
+khác nhau — không lý tưởng cho text.
+Dùng khi
+Magnitude có ý nghĩa vật lý — ví dụ trong computer vision (khoảng cách trong không gian pixel), hoặc khi vectors biểu diễn toạ đ ộ thực.
+
+--- Slide 18 ---
+P H Ầ N  2  ·  D E C I S I O N
+Tóm tắt: Chọn Metric nào?
+EM BEDDI NGS & VE CTOR DA TA BA SES 18
+Metric Khi nào dùng Lưu ý
+Cosine Default cho text, chưa normalize Có phép chia — chậm hơn Dot
+Dot Product Vectors đã L2-normalized Nhanh nhất — recommended cho production
+Euclidean Magnitude có ý nghĩa (CV, toạ độ) Hiếm khi dùng cho NLP
+Quy tắc thực tế
+1. Kiểm tra model có L2 -normalize output không (đọc docs hoặc test model.encode(...) rồi tính norm).
+2. Nếu có → dùng Dot Product. Nếu chưa → dùng Cosine (hoặc normalize thủ công rồi dùng Dot).
+3. Euclidean chỉ dùng khi có lý do vật lý cụ thể.
+
+--- Slide 19 ---
+03
+Approximate Nearest Neighbor
+HNSW, IVF và trade-off accuracy vs speed
+EM BEDDI NGS & VE CTOR DA TA BA SES 19
+
+--- Slide 20 ---
+P H Ầ N  3  ·  V Ấ N  Đ Ề
+Vì sao không dùng Exact Search?
+EM BEDDI NGS & VE CTOR DA TA BA SES 20
+Tìm kiếm chính xác (brute -force) so query với TỪNG vector trong database — cực chậm khi corpus lớn.
+# Brute-force cho 1 triệu vectors 768 chiều:
+1,000,000 vectors × 768 phép tính dot product
+≈ 768,000,000 operations per query
+→ Latency: hàng trăm ms đến vài giây — không chấp nhận được cho production.
+Giải pháp: ANN (Approximate Nearest Neighbor)
+Đánh đổi một chút accuracy để đổi lấy tốc độ 100 –1000× nhanh hơn. Với recall 95 –99%, sub-millisecond latency ở triệu vectors trở nên khả thi.
+
+--- Slide 21 ---
+P H Ầ N  3  ·  Ý  T Ư Ở N G
+ANN: Trade-off Accuracy vs Speed
+EM BEDDI NGS & VE CTOR DA TA BA SES 21
+– Không tìm chính xác top -k — chỉ tìm "gần đúng" top -k, chấp nhận sai vài 
+kết quả.
+– Đánh đổi thường: 95 –99% recall (đúng 95 –99% các kết quả brute -force 
+sẽ tìm) đổi lấy tốc độ 100 –1000× nhanh hơn.
+– Hai họ thuật toán chính: dựa trên đồ thị (HNSW) và dựa trên clustering 
+(IVF).
+– Cả hai đều có tham số điều chỉnh trade -off — nhiều accuracy = ít speed, 
+và ngược lại.
+Recall là gì?
+Recall @ k = (số kết quả ANN trùng với brute -force top-k) / k
+Ví dụ: brute-force tìm được top -10 [1, 3, 7, 9, 12, 15, 18, 20, 25, 30].
+ANN trả về [1, 3, 7, 9, 15, 18, 20, 25, 30, 42].
+Sai 1 vị trí (12 bị thay bởi 42) → recall @ 10 = 9/10 = 90%.
+
+--- Slide 22 ---
+P H Ầ N  3  ·  H N S W
+HNSW: Hierarchical Navigable Small World
+EM BEDDI NGS & VE CTOR DA TA BA SES 22
+HNSW xây dựng đồ thị phân cấp: lớp trên ít nodes (highway), lớp dưới nhiều nodes (local roads).
+Layer 2 (thưa nhất):    A ------------------- F
+|                     |
+Layer 1 (trung gian):   A --- C --- D --- F --- H
+|     |     |     |     |
+Layer 0 (dày nhất):     A-B-C-D-E-F-G-H-I-J-K-L-M
+Tìm kiếm: bắt đầu từ entry point trên cùng
+→ greedy search xuống dần → O(log n)
+Trực giác
+Giống Google Maps: đi highway (layer trên) đến gần đích, rồi rẽ vào đường nhỏ (layer dưới) để đến chính xác.
+
+--- Slide 23 ---
+P H Ầ N  3  ·  H N S W
+HNSW: Đặc điểm và Trade-offs
+EM BEDDI NGS & VE CTOR DA TA BA SES 23
+Ưu điểm
+Cực nhanh — sub-millisecond với hàng triệu vectors.
+Recall rất cao (95 –99%) với M và ef_search phù hợp.
+Hỗ trợ insertion / deletion dynamic (không cần rebuild).
+Nhược điểm
+RAM-based — toàn bộ index phải load vào memory.
+Build time chậm và tốn RAM khi index cực lớn (billions).
+Tham số M và ef ảnh hưởng lớn đến chất lượng.
+Tham số Ý nghĩa Giá trị thường dùng
+M Số connections tối đa mỗi node ở layer > 0 16 – 64
+ef_construction Chất lượng khi build index — cao hơn = build chậm hơn 100 – 400
+ef_search Chất lượng khi query — cao hơn = query chậm hơn 50 – 200
+
+--- Slide 24 ---
+P H Ầ N  3  ·  I V F
+IVF: Inverted File Index
+EM BEDDI NGS & VE CTOR DA TA BA SES 24
+Chia vectors thành các clusters (Voronoi cells). Khi search, chỉ tìm trong nprobe clusters gần query nhất.
+Build time:  K-means clustering → nlist centroids
+Mỗi vector được gán vào cluster gần nhất
+Search:      1. Tìm nprobe clusters gần query nhất (so với centroids)
+2. Brute-force search chỉ trong các clusters đó
+→ Thay vì search 1M vectors, chỉ search ~1M / nlist × nprobe vectors
+Trực giác
+Chia thành phố thành các quận. Muốn tìm nhà — chỉ tìm trong quận có toạ độ gần nhất, không quét toàn thành phố.
+
+--- Slide 25 ---
+P H Ầ N  3  ·  S O  S Á N H
+IVF vs HNSW: Chọn cái nào?
+EM BEDDI NGS & VE CTOR DA TA BA SES 25
+Tiêu chí HNSW IVF
+Cơ chế Đồ thị phân cấp Clustering (K -means)
+Tốc độ query Nhanh nhất Nhanh, chậm hơn HNSW một 
+chút
+Memory RAM (toàn bộ index) Disk-friendly — tốt cho billions
+Build time Chậm khi index lớn Nhanh hơn HNSW
+Update động Tốt Cần rebuild định kỳ
+Phù hợp với Chroma, Qdrant, 
+Weaviate FAISS, pgvector, dataset cực lớn
+Quy tắc thực tế
+Dataset < 10M vectors → HNSW (tốc độ tối đa). Dataset > 100M vectors hoặc thiếu RAM → IVF (scale tốt hơn).
+
+--- Slide 26 ---
+04
+Vector Databases
+Chroma, FAISS, Qdrant, Pinecone, pgvector
+EM BEDDI NGS & VE CTOR DA TA BA SES 26
+
+--- Slide 27 ---
+P H Ầ N  4  ·  T Ổ N G  Q U A N
+So sánh 5 Vector Databases phổ biến
+EM BEDDI NGS & VE CTOR DA TA BA SES 27
+DB Index Deployment Ưu điểm Nhược điểm
+Chroma HNSW Local / Docker Đơn giản nhất, tốt cho dev Không scale tốt production
+FAISS HNSW / IVF Library / In-memory Meta-backed, cực nhanh Không UI, không persist tự động
+Qdrant HNSW Local / Cloud Filtering mạnh, Rust backend Setup phức tạp hơn Chroma
+Pinecone Managed Cloud only Serverless, zero ops Phí cao, vendor lock -in
+pgvector HNSW / IVF PostgreSQL Tích hợp SQL, ACID Chậm hơn specialized DBs
+
+--- Slide 28 ---
+P H Ầ N  4  ·  C H R O M A
+Chroma: Đơn giản nhất cho dev
+EM BEDDI NGS & VE CTOR DA TA BA SES 28
+Khi nào chọn Chroma
+Prototype nhanh, dev local, POC, học và làm demo.
+Không cần setup phức tạp — chạy chỉ với 1 dòng code.
+Persistent storage sẵn có với PersistentClient.
+Khi nào KHÔNG chọn Chroma
+Production quy mô lớn (> 10M vectors).
+Cần latency cực thấp hoặc concurrent load cao.
+Cần multi-tenant hoặc cluster distributed.
+import chromadb
+client = chromadb.PersistentClient(path="./chroma_db")
+collection = client.get_or_create_collection(
+name="legal_docs",
+metadata={"hnsw:space": "cosine"},   # cosine / l2 / ip
+)
+
+--- Slide 29 ---
+P H Ầ N  4  ·  C H R O M A
+Chroma: Add & Query với Metadata Filter
+EM BEDDI NGS & VE CTOR DA TA BA SES 29
+# Thêm documents
+collection.add(
+ids=["doc_1", "doc_2"],
+embeddings=embeddings,          # List[List[float]]
+documents=documents,
+metadatas=[
+{"source": "luat-dn-2020", "dieu": "14"},
+{"source": "luat-dn-2020", "dieu": "46"},
+],
+)
+# Query với metadata filter
+results = collection.query(
+query_embeddings=query_embedding,
+n_results=3,
+where={"source": "luat-dn-2020"},   # Filter theo metadata
+)
+
+--- Slide 30 ---
+P H Ầ N  4  ·  F A I S S
+FAISS: Fastest — Meta's Library
+EM BEDDI NGS & VE CTOR DA TA BA SES 30
+Điểm mạnh
+Fastest ANN library — được Meta develop và tối ưu hết mức.
+Hỗ trợ nhiều index types: Flat, IVF, HNSW, PQ...
+Điểm yếu
+Là LIBRARY , không phải DB — không có UI, REST API, hay metadata 
+management.
+Muốn persist phải save/load thủ công.
+import faiss
+import numpy as np
+dim = 1024   # Dimension của multilingual -e5-large
+index = faiss.IndexFlatIP(dim)                 # Inner Product
+# index = faiss.IndexHNSWFlat(dim, 32)          # HNSW với M=32
+vectors = model.encode(corpus, normalize_embeddings=True)
+index.add(vectors.astype(np.float32))
+distances, indices = index.search(query_vec, k=5)
+
+--- Slide 31 ---
+P H Ầ N  4  ·  Q D R A N T
+Qdrant: Production-ready Self-hosted
+EM BEDDI NGS & VE CTOR DA TA BA SES 31
+Điểm mạnh
+Rust backend — performance rất tốt.
+Filtering mạnh với payload phức tạp (nested JSON, ranges, geo).
+Hỗ trợ cluster mode cho scale ngang.
+On-disk index — không hạn chế bởi RAM.
+Khi nào chọn Qdrant
+Production self -hosted với > 1M vectors.
+Cần filtering phức tạp theo metadata.
+Muốn control hoàn toàn (không cloud lock -in) nhưng vẫn cần tính năng 
+đầy đủ như managed service.
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, VectorParams
+client = QdrantClient(url="http://localhost:6333")
+client.create_collection(
+collection_name="legal_docs",
+vectors_config=VectorParams(size=1024, distance=Distance.COSINE),
+)
+
+--- Slide 32 ---
+P H Ầ N  4  ·  Q D R A N T
+Qdrant: Filtering & Search
+EM BEDDI NGS & VE CTOR DA TA BA SES 32
+from qdrant_client.models import (PointStruct, Filter,
+FieldCondition, MatchValue)
+# Upsert với payload metadata
+client.upsert(
+collection_name="legal_docs",
+points=[PointStruct(
+id=1, vector=embeddings[0].tolist(),
+payload={"source": "luat-dn-2020", "dieu": 14})],
+)
+# Search với filter phức tạp
+results = client.search(
+collection_name="legal_docs",
+query_vector=query_embedding.tolist(),
+query_filter=Filter(must=[
+FieldCondition(key="source", match=MatchValue(value="luat-dn-2020"))
+]),
+limit=5,
+)
+
+--- Slide 33 ---
+P H Ầ N  4  ·  P G V E C T O R
+pgvector: Vector Search trong PostgreSQL
+EM BEDDI NGS & VE CTOR DA TA BA SES 33
+Vì sao chọn pgvector
+Nếu ứng dụng đã dùng PostgreSQL — pgvector cho phép semantic search cùng transactional data trong CÙNG database, với ACID guaran tees và 
+JOIN với các bảng khác.
+-- Enable extension
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE legal_chunks (
+id SERIAL PRIMARY KEY,
+content TEXT,
+source VARCHAR(100),
+embedding vector(1024)
+);
+-- Index HNSW cho tốc độ
+CREATE INDEX ON legal_chunks USING hnsw (embedding vector_cosine_ops);
+
+--- Slide 34 ---
+P H Ầ N  4  ·  P G V E C T O R
+pgvector: Semantic Search với SQL
+EM BEDDI NGS & VE CTOR DA TA BA SES 34
+-- Insert với vector literal
+INSERT INTO legal_chunks (content, source, embedding)
+VALUES ('Điều 14 Luật Doanh nghiệp...', 'luat-dn-2020',
+'[0.1, 0.2, ...]');
+-- Semantic search với similarity score
+SELECT content, source,
+1 - (embedding <=> '[0.3, 0.1, ...]'::vector) AS similarity
+FROM legal_chunks
+ORDER BY embedding <=> '[0.3, 0.1, ...]'::vector
+LIMIT 5;
+Operators
+<=> là cosine distance, < -> là Euclidean, <#> là negative dot product. Kết hợp với ORDER BY để rank kết quả theo độ tương đồng.
+
+--- Slide 35 ---
+P H Ầ N  4  ·  P I N E C O N E
+Pinecone: Managed Cloud Service
+EM BEDDI NGS & VE CTOR DA TA BA SES 35
+Điểm mạnh
+Zero ops — không cần deploy, monitor, hay tune infrastructure.
+Auto-scale theo tải, serverless option.
+SLA production -grade với uptime cam kết.
+Điểm yếu
+Trả phí đáng kể — nhanh chóng tăng khi corpus lớn hoặc QPS cao.
+Vendor lock-in — data ở cloud của họ, khó migrate.
+Không phù hợp cho data cực nhạy cảm.
+Khi nào chọn Pinecone
+Startup không có team DevOps chuyên trách và ngân sách chấp nhận được — muốn tập trung vào product thay vì infrastructure.
+Enterprise cần SLA cam kết và hỗ trợ enterprise.
+Project prototype nhanh mà không muốn deploy gì cả.
+
+--- Slide 36 ---
+P H Ầ N  4  ·  D E C I S I O N
+Chọn Vector DB cho dự án của bạn
+EM BEDDI NGS & VE CTOR DA TA BA SES 36
+Tình huống Khuyến nghị
+Prototype nhanh, học và làm demo Chroma
+Production self -hosted, cần filtering mạnh Qdrant
+Đã có PostgreSQL trong stack pgvector
+Startup muốn zero ops, chấp nhận trả phí Pinecone
+Research, cần tốc độ tối đa, không cần persistence FAISS
+Dataset cực lớn (> 100M) cần disk -friendly FAISS với IVF hoặc Qdrant
+Nguyên tắc
+Bắt đầu với công cụ đơn giản nhất phù hợp quy mô hiện tại. Migrate khi thực sự cần thiết — chưa cần thì đừng over -engineer.
+
+--- Slide 37 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+EM BEDDI NGS & VE CTOR DA TA BA SES 37
+Khái niệm Key Points
+Embeddings Ánh xạ text → vector; text cùng nghĩa → vector gần nhau
+BGE-M3 Khuyến nghị cho tiếng Việt open -source; hỗ trợ context 8k
+Cosine vs Dot Cosine đo hướng; Dot nhanh nhất khi vectors L2 -normalized
+ANN Đánh đổi accuracy 1 –5% để đổi lấy tốc độ 100 –1000×
+HNSW Đồ thị phân cấp, nhanh nhất, RAM -based — Chroma, Qdrant
+IVF Clustering, disk -friendly — FAISS, pgvector, dataset lớn
+Chọn DB Bắt đầu Chroma cho dev → Qdrant/pgvector cho production
+Thông điệp cốt lõi
+Embeddings mở ra semantic search, RAG, và mọi ứng dụng "hiểu ngữ nghĩa" trong LLM stack. Vector DB là hạ tầng cho phép làm đi ều đó ở quy mô 
+hàng triệu documents.
+
+--- Slide 38 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Embeddings, Similarity Metrics, ANN, hay Vector DB đều hoan nghênh.
+EM BEDDI NGS & VE CTOR DA TA BA SES 38
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  E M B E D D I N G S  &  M E T R I C S
+Câu hỏi phỏng vấn — Embeddings & Metrics
+EM BEDDI NGS & VE CTOR DA TA BA SES 39
+Q1 Giải thích trực quan vì sao "con chó" và "cún con" có vector gần nhau. Model học được điều đó bằng cách nào?
+Q2 Khi nào bạn dùng Cosine Similarity thay vì Dot Product? Cả hai có gì giống và khác nhau?
+Q3 Một model embedding cho ra vectors có magnitude khác nhau. Bạn dùng metric gì và tại sao?
+Q4 So sánh BGE -M3, multilingual -e5-large, và OpenAI text -embedding -3-small cho use case tiếng Việt. Bạn chọn cái nào và vì sao?
+Q5 Vì sao Euclidean Distance ít được dùng trong semantic search text mặc dù rất phổ biến trong các bài toán khác?
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  A N N
+Câu hỏi phỏng vấn — ANN Algorithms
+EM BEDDI NGS & VE CTOR DA TA BA SES 40
+Q1 Vì sao không dùng brute -force cho vector search? Tính toán tương đối chi phí cho 1M vectors × 768 chiều.
+Q2 So sánh HNSW và IVF: cơ chế, ưu điểm, nhược điểm. Trong tình huống nào bạn chọn IVF thay vì HNSW?
+Q3 ef_search trong HNSW ảnh hưởng đến gì? Tăng ef_search có tác dụng và cái giá gì?
+Q4 Recall @ k là gì? Nếu recall @ 10 = 90%, điều đó nghĩa là gì và có chấp nhận được cho production không?
+Q5 Với 500 triệu vectors 1024 chiều và ngân sách RAM 128GB, bạn chọn HNSW hay IVF? Trình bày ước lượng.
+
+--- Slide 41 ---
+M O C K  I N T E R V I E W  ·  V E C T O R  D A T A B A S E S
+Câu hỏi phỏng vấn — Vector Databases
+EM BEDDI NGS & VE CTOR DA TA BA SES 41
+Q1 Team bạn muốn thêm semantic search vào ứng dụng đã dùng PostgreSQL và có team backend nhỏ. Bạn khuyến nghị gì?
+Q2 So sánh Chroma và Qdrant. Khi nào là thời điểm hợp lý để migrate từ Chroma sang Qdrant?
+Q3 FAISS được gọi là "library" chứ không phải "database". Điều đó có ý nghĩa gì với architecture của ứng dụng bạn?
+Q4 Metadata filtering là gì và vì sao quan trọng? Đưa ra một use case cụ thể mà không có filter thì retrieval sẽ tệ.
+Q5 Startup của bạn cần deploy vector search cho MVP trong 2 tuần với team 2 người và không có DevOps. Chọn gì và vì sao?

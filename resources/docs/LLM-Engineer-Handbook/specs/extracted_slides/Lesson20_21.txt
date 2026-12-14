@@ -1,0 +1,744 @@
+--- Slide 1 ---
+Containerisation, Serving
+& Cloud Deployment
+Docker · vLLM · FastAPI · Compute Engine · Secret Manager
+
+--- Slide 2 ---
+Mục tiêu bài học
+Docker cho LLM
+Multi-stage build, tách weights, GPU image, healthcheck
+Serving & Throughput
+PagedAttention, continuous batching, vLLM/TGI, chọn stack
+FastAPI Patterns
+SSE streaming, async semaphore, retry backoff + jitter
+Cloud Deployment
+Compute Engine, nginx HTTPS, firewall, Secret Manager
+Bài 4+5: Containerisation, Serving & Cloud Deployment
+
+--- Slide 3 ---
+Nội dung
+1. Docker cho LLM App — nguyên tắc, Dockerfile, GPU
+2. Self-hosted Serving — PagedAttention, continuous batching, vLLM/TGI
+3. Chọn Serving Stack — Ollama vs vLLM vs API provider
+4. FastAPI Patterns — SSE streaming, async, rate limit
+5. Cloud Landscape — CE vs Cloud Run vs GKE vs Vertex
+6. Deploy trên Compute Engine — VM, startup script, systemd
+7. Production Patterns — nginx, HTTPS, firewall, health check
+8. Secrets Management — Secret Manager + IAM
+Bài 4+5: Containerisation, Serving & Cloud Deployment
+
+--- Slide 4 ---
+01
+Docker cho LLM App
+
+--- Slide 5 ---
+Nguyên tắc đóng gói Docker
+Nguyên tắc Vì sao
+Multi-stage build Tách build (compiler) khỏi runtime → image nhỏ, ít bề mặt tấn công
+Weights KHÔNG trong image Weights hàng GB → image phình, build chậm, push/pull tốn
+Pin mọi version python:3.12.4 -slim, hash trong requirements.txt → reproducible
+Layer theo tần suất đổi COPY requirements trước COPY code → cache dependency layer
+Non-root user Giảm rủi ro nếu container bị chiếm
+.dockerignore Loại .git, .venv, data/, *.gguf → context build nhẹ
+Bài 4+5 · Docker cho LLM App
+
+--- Slide 6 ---
+Dockerfile — Build Stage
+Multi-stage: tách dependency khỏi runtime
+# ---------- build stage ----------
+FROM python:3.12.4-slim AS build
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+COPY requirements.txt .
+RUN uv pip install --system --no-cache -r requirements.txt
+• Stage build chỉ cài dependency — không copy source code
+• uv thay pip: cài nhanh hơn 10-100x, lock file tốt hơn
+• Kết quả: /usr/local/lib/... và /usr/local/bin chứa package đã cài
+Bài 4+5 · Docker cho LLM App
+
+--- Slide 7 ---
+Dockerfile — Runtime Stage
+# ---------- runtime stage ----------
+FROM python:3.12.4-slim AS runtime
+RUN useradd -m -u 1000 appuser
+WORKDIR /app
+COPY --from=build /usr/local/lib/python3.12/site-packages \
+/usr/local/lib/python3.12/site-packages
+COPY --from=build /usr/local/bin /usr/local/bin
+COPY src/ ./src/
+COPY prompts/ ./prompts/
+# Weights / vector index KHÔNG copy — mount volume
+USER appuser
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+CMD python -c "import urllib.request; \
+urllib.request.urlopen('http://localhost:8000/health')"
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", \
+"--port", "8000", "--workers", "2"]
+Bài 4+5 · Docker cho LLM App
+
+--- Slide 8 ---
+Model Weights & Index — Đưa vào runtime
+Cách Khi nào
+Bind mount / named volume Self-host 1 máy; weights trên host, mount -v /data/models:/models:ro
+Tải lúc khởi động (GCS/S3/HF Hub) Cluster , autoscale; entrypoint download_if_missing() vào cache
+Init container (K8s) GKE; container phụ tải weights trước khi container chính chạy
+Tuyệt đối KHÔNG COPY weights vào image — ảnh hưởng build time, image size, và version coupling.
+Bài 4+5 · Docker cho LLM App
+
+--- Slide 9 ---
+GPU Support trong Docker
+# Base image có CUDA runtime
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+# ... cài python, torch (CUDA), vllm ...
+# Chạy container với GPU
+docker run --gpus all -p 8000:8000 \
+-v /data/models:/models:ro \
+my-llm-serve:latest
+# Verify GPU trong container
+docker run --gpus all --rm \
+nvidia/cuda:12.4.1-base-ubuntu22.04 \
+nvidia-smi
+Lưu ý: Image GPU rất nặng
+Base CUDA + torch + vLLM dễ vượt 8 -10 GB.
+Dùng -runtime- chứ không -devel-, xoá cache pip/apt trong cùng layer .
+Cần nvidia-container-toolkit trên host.
+Bài 4+5 · Docker cho LLM App
+
+--- Slide 10 ---
+02
+Self-hosted Serving
+
+--- Slide 11 ---
+Bài toán throughput khi self-host
+• Tự host model (không gọi API provider) → throughput là bài toán chính
+• Nhiều request đồng thời trên GPU có hạn
+• Hai vấn đề cốt lõi cần giải quyết:
+Vấn đề 1: KV Cache phân mảnh
+Mỗi token cần lưu key/value của tất cả token trước.
+Cách naive: cấp trước khối bộ nhớ liên tục = max_length cho mỗi 
+request.
+→ Request ngắn vẫn chiếm chỗ dài
+→ Phân mảnh, lãng phí 60 -80% bộ nhớ
+Vấn đề 2: Batch tĩnh lãng phí
+Static batching: chờ đủ N request, chạy cả batch tới khi request DÀI 
+NHẤT xong.
+→ Request ngắn ngồi chờ vô ích
+→ GPU idle giữa các batch
+Bài 4+5 · Self-hosted Serving
+
+--- Slide 12 ---
+PagedAttention (vLLM)
+Quản lý KV cache như phân trang bộ nhớ ảo của OS
+Naive KV Cache
+Cấp khối liên tục = max_length
+Request ngắn lãng phí
+~20-40% utilization
+→
+Paged Blocks
+Chia KV cache thành block nhỏ cố định
+Cấp phát theo nhu cầu
+Block không cần liên tục
+→
+Kết quả
+~96% utilization
+Nhiều req đồng thời hơn
+Share prefix giữa request
+Ý tưởng chính: giống virtual memory paging trong OS — chia nhỏ, cấp phát on-demand, không cần liên tục.
+Lợi ích thêm
+Chia sẻ block giữa các request có chung prefix → prompt caching cấp GPU, tiết kiệm bộ nhớ hơn nữa.
+Bài 4+5 · Self-hosted Serving
+
+--- Slide 13 ---
+Continuous Batching
+Lập lịch mức iteration thay vì mức request
+Static Batching
+1. Chờ đủ N request
+2. Chạy cả batch tới khi request DÀI NHẤT xong
+3. Request ngắn ngồi chờ vô ích
+4. GPU idle giữa các batch
+Continuous Batching
+1. Mỗi bước sinh 1 token (iteration-level)
+2. Request xong → rời batch ngay
+3. Chèn request mới vào slot trống ngay lập tức
+4. GPU luôn bận — không idle
+Còn gọi: in-flight batching. Kết hợp với PagedAttention → throughput cao gấp nhiều lần so với serving naive.
+Bài 4+5 · Self-hosted Serving
+
+--- Slide 14 ---
+vLLM — Setup & Sử dụng
+# OpenAI-compatible server
+python -m vllm.entrypoints.openai.api_server \
+--model Qwen/Qwen2.5-7B-Instruct \
+--dtype bfloat16 \
+--gpu-memory-utilization 0.90 \
+--max-num-seqs 128 \
+--max-model-len 8192
+# App gọi vào như gọi OpenAI
+from openai import OpenAI
+client = OpenAI(
+base_url="http://vllm:8000/v1",
+api_key="dummy"
+)
+Điểm mạnh: Drop-in replacement cho OpenAI API — chỉ đổi base_url, code app không thay đổi.
+Bài 4+5 · Self-hosted Serving
+
+--- Slide 15 ---
+TGI (Text Generation Inference)
+HuggingFace — tương đương vLLM, tích hợp hệ sinh thái HF
+docker run --gpus all -p 8080:80 \
+-v /data/models:/data \
+ghcr.io/huggingface/text -generation-inference:latest \
+--model-id Qwen/Qwen2.5-7B-Instruct \
+--max-batch-prefill-tokens 8192
+• Paged/flash attention + continuous batching (như vLLM)
+• Docker image có sẵn, chạy 1 lệnh
+• Tích hợp tốt HuggingFace Hub — tự tải model
+• gRPC + REST API
+Bài 4+5 · Self-hosted Serving
+
+--- Slide 16 ---
+Tham số Throughput vs Latency (vLLM)
+Tham số Tăng lên thì Đánh đổi
+--max-num-seqs Nhiều request đồng thời → throughput ↑ Latency mỗi request ↑ khi bão hoà
+--gpu-memory-utilization Nhiều KV cache → chứa nhiều seq Sát 1.0 dễ OOM khi burst
+--max-model-len Context dài hơn Ăn KV cache, giảm số seq đồng thời
+--tensor-parallel-size Model lớn chia nhiều GPU Overhead giao tiếp giữa GPU
+Bài 4+5 · Self-hosted Serving
+
+--- Slide 17 ---
+03
+Chọn Serving Stack
+
+--- Slide 18 ---
+Quyết định Serving Stack
+Không muốn quản GPU, scale co giãn
+→ API provider
+(OpenAI / Anthropic / Vertex)
+Mặc định để bắt đầu
+Self-host: privacy, model riêng, volume 
+lớn
+→ vLLM / TGI trên GPU
+PagedAttention +
+continuous batching
+Chỉ dev / prototype
+→ Ollama
+Đơn giản, chạy CPU được
+Không cần GPU
+Đừng self-host quá sớm — chi phí thật không phải tiền GPU mà là thời gian vận hành: driver, CUDA mismatch, OOM lúc burst, autoscale 
+GPU.
+Bài 4+5 · Chọn Serving Stack
+
+--- Slide 19 ---
+So sánh Ollama — vLLM/TGI — API Provider
+Ollama vLLM / TGI API Provider
+Mục đích Dev, demo Production self-host Production, không quản hạ tầng
+Throughput Thấp Rất cao Cao (provider lo)
+GPU? Không bắt buộc Bắt buộc Không
+Chi phí Điện + HW GPU thuê/mua Per token
+Vận hành Rất nhẹ Nặng Nhẹ nhất
+Model Open-weights Open-weights Model provider
+Khi nào Học, thử nghiệm > vài triệu tok/ngày Volume chưa lớn
+Bài 4+5 · Chọn Serving Stack
+
+--- Slide 20 ---
+04
+FastAPI Patterns cho LLM
+
+--- Slide 21 ---
+Streaming SSE — Vì sao cần
+Server-Sent Events cho trải nghiệm token -by-token
+Không streaming
+Người dùng chờ 5 -10 giây
+→ Thấy toàn bộ response một lúc
+→ Trải nghiệm "chết" trong lúc chờ
+Có SSE streaming
+Token xuất hiện dần dần
+→ Người dùng đọc trong lúc model sinh
+→ Trải nghiệm "sống", time -to-first-token thấp
+• SSE: protocol đơn giản, một chiều server → client
+• Mỗi event: data: {"token": "..."} + hai dòng trống
+• Kết thúc: data: [DONE]
+• Client đóng tab → server dừng sinh, tiết kiệm tiền
+Bài 4+5 · FastAPI Patterns
+
+--- Slide 22 ---
+SSE Streaming — Code
+@app.post("/chat")
+async def chat(req: Request):
+body = await req.json()
+question = body["question"]
+async def event_stream():
+try:
+async for token in llm_stream(question):
+yield f"data: {json.dumps(
+{'token': token},
+ensure_ascii=False)}\n\n"
+if await req.is_disconnected():
+break             # client đóng tab
+yield "data: [DONE]\n\n"
+except Exception as e:
+yield f"data: {json.dumps(
+{'error': str(e)})}\n\n"
+return StreamingResponse(
+event_stream(),
+media_type="text/event-stream")
+• StreamingResponse: FastAPI wrapper cho async 
+generator
+• req.is_disconnected(): dừng khi client ngắt → tiết 
+kiệm token
+• ensure_ascii=False: hỗ trợ tiếng Việt
+• Try/except: gửi lỗi qua SSE thay vì crash
+• media_type: text/event -stream báo cho client biết 
+protocol
+Bài 4+5 · FastAPI Patterns
+
+--- Slide 23 ---
+Async Concurrency & Backpressure
+# Giới hạn request LLM đồng thời
+LLM_SEMAPHORE = asyncio.Semaphore(20)
+async def llm_stream(question: str):
+async with LLM_SEMAPHORE:
+# request thứ 21 xếp hàng chờ
+async for tok in provider.stream(question):
+yield tok
+Ghi nhớ
+Dùng async client (AsyncOpenAI, httpx.AsyncClient)
+Đừng gọi SDK sync trong endpoint async → block 
+event loop
+Nhiều workers cho CPU -bound; async lo I/O -bound
+Backpressure: khi hệ thống quá tải, từ chối request mới thay vì làm sập toàn bộ.
+Bài 4+5 · FastAPI Patterns
+
+--- Slide 24 ---
+Xử lý Rate Limit từ Provider
+async def call_with_retry(**kwargs):
+for attempt in range(5):
+try:
+return await client.chat.completions \
+.create(**kwargs)
+except (RateLimitError,
+APITimeoutError) as e:
+if attempt == 4:
+raise
+backoff = min(2 ** attempt, 16) \
++ random.uniform(0, 1)
+await asyncio.sleep(backoff)
+Vấn đề Xử lý
+429 RateLimitError Exp backoff + jitter; Retry-After header
+Timeout timeout rõ ràng (30-60s); huỷ khi 
+disconnect
+Burst vượt quota Semaphore + hàng đợi; 503 khi đầy
+Provider outage Fallback model/provider
+Bài 4+5 · FastAPI Patterns
+
+--- Slide 25 ---
+05
+Cloud Landscape
+
+--- Slide 26 ---
+Chọn dịch vụ cloud theo workload
+Compute Engine
+VM, bạn quản OS.
+Toàn quyền, gắn GPU dễ, giá ổn định, chạy 24/7.
+Hợp: self-host vLLM, workload liên tục, 1 máy đơn giản.
+Cloud Run
+Container serverless, scale -to-zero.
+Không quản máy, trả theo dùng.
+Hợp: API stateless gọi provider ngoài, traffic thất thường.
+GKE
+Kubernetes managed.
+Orchestration mạnh, autoscale pod/node, GPU node pool.
+Hợp: nhiều service, team có kinh nghiệm K8s.
+Vertex AI
+Nền tảng ML/LLM managed.
+Model Garden, endpoint có sẵn.
+Hợp: gọi Gemini/model open qua endpoint managed.
+Bài 4+5 · Cloud Landscape
+
+--- Slide 27 ---
+Vì sao chọn Compute Engine + Secret Manager
+Minh hoạ trọn vẹn production patterns
+• Hiểu systemd, nginx, HTTPS, firewall — kiến thức nền tảng cho mọi platform
+• Cloud Run/GKE abstract nhiều thứ đi → bạn không thấy lớp dưới
+• Sau khi nắm CE, chuyển Cloud Run/GKE dễ hơn vì biết nó abstract cái gì
+• Production patterns áp dụng được cho mọi cloud provider (AWS, Azure...)
+Cloud Run làm gì thay bạn
+nginx + TLS: Cloud Run tự lo reverse proxy, cert, domain.
+systemd: không cần — container do Cloud Run quản.
+Firewall: IAM + ingress settings.
+Scale: tự scale theo request, scale -to-zero khi không dùng.
+Bài 4+5 · Cloud Landscape
+
+--- Slide 28 ---
+06
+Deploy trên Compute Engine
+
+--- Slide 29 ---
+Tạo VM
+gcloud compute instances create llm-app \
+--zone=asia-southeast1-a \
+--machine-type=e2-standard-2 \
+--boot-disk-size=30GB \
+--image-family=debian-12 \
+--image-project=debian-cloud \
+--tags=http-server,https-server \
+--service-account=llm-app-sa@PROJECT\
+.iam.gserviceaccount.com \
+--scopes=cloud-platform
+--tags
+Gắn firewall rule cho phép HTTP/HTTPS từ 
+Internet.
+--service-account + --scopes
+Cấp danh tính để VM đọc Secret Manager.
+Không nhét key vào VM.
+Bài 4+5 · Compute Engine
+
+--- Slide 30 ---
+Startup Script — Cài Docker & Pull Image
+#!/bin/bash
+# startup.sh — gắn qua:
+# --metadata-from-file startup-script=startup.sh
+set -e
+apt-get update && apt-get install -y docker.io
+systemctl enable --now docker
+gcloud auth configure-docker \
+asia-southeast1-docker.pkg.dev -q
+docker pull asia-southeast1-docker.pkg.dev/\
+PROJECT/repo/llm-app:latest
+• Chạy tự động khi VM khởi động (hoặc recreate)
+• Cài Docker, authenticate với Artifact Registry, pull image
+• Bước tiếp: tạo systemd unit để quản lý container (slide sau)
+Bài 4+5 · Compute Engine
+
+--- Slide 31 ---
+systemd Unit — Container Auto-restart
+# /etc/systemd/system/llm-app.service
+[Unit]
+Description=LLM App
+After=docker.service
+Requires=docker.service
+[Service]
+Restart=always
+RestartSec=5
+ExecStartPre=-/usr/bin/docker rm -f llm-app
+ExecStart=/usr/bin/docker run --rm \
+--name llm-app \
+-p 127.0.0.1:8000:8000 \
+-v /data/index:/app/data/index:ro \
+--env-file /dev/null \
+asia-se1-docker.pkg.dev/.../llm-app:latest
+ExecStop=/usr/bin/docker stop llm-app
+[Install]
+WantedBy=multi-user.target
+Ghi nhớ
+Restart=always: crash → dựng lại trong 5s
+127.0.0.1:8000: không expose ra ngoài
+nginx (port 443) mới là thứ nghe Internet
+Lệnh vận hành
+systemctl enable --now llm-app
+systemctl restart llm -app
+journalctl -u llm-app -f
+Bài 4+5 · Compute Engine
+
+--- Slide 32 ---
+07
+Production Patterns
+
+--- Slide 33 ---
+Kiến trúc Production
+Internet → nginx (TLS) → Container (localhost)
+Internet
+Client gọi https://chat.example.com
+→
+Firewall
+Chỉ mở 80/443
+SSH giới hạn IP
+Port 8000: blocked
+→
+nginx :443
+TLS termination
+Reverse proxy
+proxy_buffering off
+→
+Container :8000
+Bind 127.0.0.1
+systemd Restart=always
+FastAPI app
+Let's Encrypt
+certbot auto-renew
+2 lần/ngày kiểm tra
+Gia hạn khi < 30 ngày
+→
+Secret Manager
+IAM secretAccessor
+Đọc lúc runtime
+Không file trên VM
+→
+Health Check
+/health endpoint
+Smoke test sau deploy
+Uptime monitor
+Bài 4+5 · Production Patterns
+
+--- Slide 34 ---
+Auto-restart — So sánh các cách
+Cách Ưu Nhược
+systemd Restart=always Quản lý log, phụ thuộc, restart policy tập trung Cần viết unit file
+docker run --restart=always Đơn giản, 1 lệnh Khó health-based restart và log tập trung
+docker compose restart: always + healthcheck Tốt khi nhiều service (app + nginx + redis) Thêm abstraction layer
+Khuyến nghị: systemd cho single service, docker compose cho multi -service.
+Bài 4+5 · Production Patterns
+
+--- Slide 35 ---
+nginx Reverse Proxy + HTTPS
+server {
+listen 80;
+server_name chat.example.com;
+location / {
+return 301 https://$host$request_uri;
+}
+location /.well-known/acme-challenge/ {
+root /var/www/certbot;
+}
+}
+server {
+listen 443 ssl;
+server_name chat.example.com;
+ssl_certificate     /etc/letsencrypt/...;
+ssl_certificate_key /etc/letsencrypt/...;
+location / {
+proxy_pass http://127.0.0.1:8000;
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+# QUAN TRỌNG cho SSE streaming
+proxy_buffering off;
+proxy_read_timeout 300s;
+proxy_set_header Connection "";
+}
+}
+Ghi nhớ
+Port 80: redirect → 443
+Port 443: TLS termination
+proxy_pass: chuyển về localhost:8000
+SSE: tắt buffering!
+Mặc định nginx buffer response → client 
+không thấy token nào.
+Bắt buộc:
+proxy_buffering off;
+proxy_read_timeout 300s;
+Bài 4+5 · Production Patterns
+
+--- Slide 36 ---
+Let's Encrypt — HTTPS miễn phí
+# Cấp cert lần đầu + bật auto -renew
+apt-get install -y certbot python3-certbot-nginx
+certbot --nginx -d chat.example.com \
+--non-interactive --agree-tos \
+-m ops@example.com
+# Kiểm tra auto-renew
+systemctl status certbot.timer
+# → renew tự động 2 lần/ngày
+# → chỉ gia hạn khi cert < 30 ngày
+• certbot tự chỉnh nginx config để thêm ssl_certificate
+• certbot.timer: systemd timer, chạy 2 lần/ngày
+• Cert Let's Encrypt có hạn 90 ngày → auto-renew quan trọng
+• Yêu cầu: domain trỏ về IP VM, port 80 mở (challenge HTTP-01)
+Bài 4+5 · Production Patterns
+
+--- Slide 37 ---
+Firewall — Chỉ mở đúng port
+# Cho phép 80/443 từ Internet
+gcloud compute firewall-rules create allow-web \
+--allow=tcp:80,tcp:443 \
+--target-tags=https-server \
+--source-ranges=0.0.0.0/0
+# SSH giới hạn IP văn phòng
+gcloud compute firewall-rules create allow-ssh-office \
+--allow=tcp:22 \
+--target-tags=https-server \
+--source-ranges=<VP_IP>/32
+Nguyên tắc
+Port 8000 của app KHÔNG có rule → không 
+truy cập được từ ngoài
+Chỉ nginx (localhost) gọi được
+SSH: giới hạn IP cụ thể, không mở 0.0.0.0/0
+Minimum access: mở ít nhất có thể
+Bài 4+5 · Production Patterns
+
+--- Slide 38 ---
+Health Check & Monitoring
+/health Endpoint
+App expose /health (đã làm ở Bài 4)
+Trả {"status": "ok"} khi app sẵn sàng
+nginx/uptime monitor gọi định kỳ
+Docker HEALTHCHECK trong Dockerfile
+Smoke T est sau Deploy
+Gọi /health → ok
+Gửi 1 câu hỏi thật → nhận response
+Kiểm tra streaming hoạt động
+Tự động hoá trong CI/CD (Bài 6)
+• Health check phân biệt "container chạy" vs "app sẵn sàng phục vụ"
+• Liveness: app còn sống không? → restart nếu chết
+• Readiness: app sẵn sàng nhận request không? → đừng route traffic vào nếu chưa
+Bài 4+5 · Production Patterns
+
+--- Slide 39 ---
+08
+Secrets Management
+
+--- Slide 40 ---
+.env trên server = Nợ kỹ thuật
+Vấn đề Hệ quả
+Nằm trong snapshot/backup disk Key lộ theo mọi bản backup, khó thu hồi
+Không có audit Không biết ai đọc, khi nào
+Xoay key phải SSH sửa tay từng máy Ngại xoay → key sống quá lâu
+Dễ lọt vào image nếu COPY . . Key nằm vĩnh viễn trong Docker layer
+Chung một file cho mọi secret Không phân quyền theo secret
+Giải pháp: Secret Manager — quản lý tập trung, phân quyền IAM, audit log, xoay vòng dễ.
+Bài 4+5 · Secrets Management
+
+--- Slide 41 ---
+GCP Secret Manager — Kiến trúc
+Danh tính (Service Account) + IAM, đọc lúc chạy, không vào image
+Người có quyền
+Tạo secret
+Cập nhật version
+gcloud secrets create
+→
+Secret Manager
+Lưu trữ encrypted
+OPENAI_API_KEY
+DB_URL, ...
+→
+VM (Service Account)
+IAM: secretAccessor
+Đọc lúc runtime
+Không có key file
+→
+App
+Nạp vào env/config
+Trong bộ nhớ
+Không ghi ra disk
+Flow: người tạo secret → Secret Manager lưu trữ → VM dùng Service Account đọc → App nạp vào memory.
+Bài 4+5 · Secrets Management
+
+--- Slide 42 ---
+Secret Manager — CLI
+# Tạo secret + version
+echo -n "sk-..." | \
+gcloud secrets create OPENAI_API_KEY --data-file=-
+# Thêm version mới (xoay vòng key)
+echo -n "sk-new" | \
+gcloud secrets versions add OPENAI_API_KEY --data-file=-
+# Cấp quyền chỉ-đọc cho service account
+gcloud secrets add-iam-policy-binding OPENAI_API_KEY \
+--member="serviceAccount:llm-app-sa@PROJECT\
+.iam.gserviceaccount.com" \
+--role="roles/secretmanager.secretAccessor"
+• Mỗi secret có nhiều version — app đọc "latest" mặc định
+• Xoay vòng = versions add + restart app, không cần SSH sửa file
+• Cấp quyền theo từng secret, không phải cả bộ
+Bài 4+5 · Secrets Management
+
+--- Slide 43 ---
+Đọc Secret lúc Runtime (Python)
+# src/config.py
+from functools import lru_cache
+from google.cloud import secretmanager
+@lru_cache
+def _client():
+return secretmanager.SecretManagerServiceClient()
+def get_secret(name: str,
+project: str = "PROJECT",
+version: str = "latest") -> str:
+path = (f"projects/{project}"
+f"/secrets/{name}"
+f"/versions/{version}")
+return _client().access_secret_version(
+name=path).payload.data.decode()
+# Nạp 1 lần lúc app khởi động
+class Settings:
+OPENAI_API_KEY = get_secret("OPENAI_API_KEY")
+DATABASE_URL   = get_secret("DATABASE_URL")
+settings = Settings()
+Nguyên tắc
+Đọc lúc runtime (khởi động app), không lúc docker 
+build
+VM dùng Service Account + IAM, không có key file
+lru_cache: tạo client 1 lần
+Local dev
+Dùng .env (không commit) + .env.example
+Chỉ production bắt buộc Secret Manager
+Fallback: os.getenv() trước get_secret()
+Bài 4+5 · Secrets Management
+
+--- Slide 44 ---
+Nguyên tắc Secrets Management
+Nguyên tắc Vì sao
+Đọc lúc runtime, không lúc build Secret không nằm trong image layer
+Service Account + IAM, không key file Không có gì để lộ qua backup
+Một secret = một resource, quyền riêng Phân quyền tối thiểu; audit theo secret
+Xoay vòng = versions add + restart Không cần SSH sửa file
+Local dev: .env không commit Chỉ production bắt buộc Secret Manager
+Cloud Run: gọn hơn
+Map secret vào biến môi trường bằng --set-secrets, không cần code gọi API.
+Nguyên tắc không đổi: danh tính + IAM, đọc lúc chạy, không vào image.
+Bài 4+5 · Secrets Management
+
+--- Slide 45 ---
+Vận hành cơ bản
+Việc Cách
+Xem log journalctl -u llm-app -f hoặc docker logs -f; đẩy Cloud Logging
+Log rotation Docker --log-opt max-size=10m --log-opt max-file=3; logrotate cho nginx
+Restart an toàn systemctl restart llm -app; rolling khi nhiều instance sau LB
+Backup vector index gsutil rsync /data/index gs://backup/index/$(date) theo cron
+Cập nhật app Push image tag mới → docker pull + systemctl restart
+Bài 4+5 · Vận hành
+
+--- Slide 46 ---
+Tổng kết
+Chủ đề Cốt lõi
+Docker Multi-stage; weights ngoài image; layer dep trước code; non -root; healthcheck
+GPU Image nvidia/cuda:*-runtime, --gpus all, nvidia -container-toolkit; image rất nặng
+PagedAttention KV cache như paging → ~96% utilization, nhiều seq đồng thời
+Continuous Batching Lập lịch mức iteration; request xong nhường slot → GPU không idle
+Chọn Stack Ollama (dev) · vLLM/TGI (self -host, volume lớn) · API (mặc định)
+FastAPI SSE streaming; async; semaphore; retry backoff + jitter; dừng khi disconnect
+Cloud Landscape CE (GPU, liên tục) · Cloud Run (serverless) · GKE (K8s) · Vertex (managed)
+CE Deploy Startup script + systemd Restart=always; bind localhost
+nginx + HTTPS TLS termination; proxy_buffering off cho SSE; certbot auto -renew
+Firewall Chỉ 80/443; port app private; SSH giới hạn IP
+Secrets .env = nợ; Secret Manager + SA + IAM; đọc runtime, không vào image
+Bài 4+5: Containerisation, Serving & Cloud Deployment
+
+--- Slide 47 ---
+Q & A
+
+--- Slide 48 ---
+Mock Interview (1/3)
+1. Vì sao model weights không nên nằm trong Docker image? Kể 3 cách đưa weights vào runtime.
+2. Multi-stage build giải quyết vấn đề gì? Viết Dockerfile 2-stage cho app Python gọi OpenAI API.
+3. PagedAttention giải quyết bài toán gì của KV cache? So sánh utilization trước/sau.
+4. Continuous batching khác static batching thế nào? Tại sao GPU không idle?
+5. Khi nào nên self-host (vLLM/TGI) vs dùng API provider? Nêu tiêu chí quyết định.
+Bài 4+5 · Mock Interview
+
+--- Slide 49 ---
+Mock Interview (2/3)
+1. SSE streaming hoạt động thế nào trong FastAPI? Vì sao cần req.is_disconnected()?
+2. Semaphore dùng để làm gì trong LLM serving? Semaphore(5) vs Semaphore(50) đánh đổi gì?
+3. Exponential backoff + jitter giải quyết vấn đề gì? Viết pseudocode.
+4. Vì sao container bind 127.0.0.1:8000 thay vì 0.0.0.0:8000? Ai nghe port 443?
+5. nginx cần cấu hình gì đặc biệt để SSE streaming hoạt động? Nếu thiếu thì sao?
+Bài 4+5 · Mock Interview
+
+--- Slide 50 ---
+Mock Interview (3/3)
+1. Kể 3 vấn đề của .env trên server. Secret Manager giải quyết chúng thế nào?
+2. Service Account + IAM khác gì so với đặt key file trên VM?
+3. Mô tả flow deploy hoàn chỉnh: từ push image → VM chạy container → public HTTPS URL.
+4. Health check endpoint /health phục vụ mục đích gì? Phân biệt liveness vs readiness.
+5. So sánh Compute Engine vs Cloud Run cho LLM app gọi API provider. Khi nào chọn cái nào?
+Bài 4+5 · Mock Interview

@@ -1,0 +1,978 @@
+--- Slide 1 ---
+L L M  E N G I N E E R  |  2 0 2 6
+Kiến Trúc LLM &
+Serving Local LLM
+Từ cơ chế Attention, quy trình huấn luyện đến triển khai model trên hạ tầng riêng với quantization và 
+Ollama.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 02
+01 Giải thích cơ chế Attention
+Hiểu vì sao Attention thay thế RNN/LSTM, và cách Scaled Dot-
+Product Attention hoạt động qua Q, K, V.
+02 Mô tả kiến trúc Transformer Block
+Nắm được Layer Norm, FFN, Residual Connection và các phương 
+án Positional Encoding hiện đại.
+03 Phân biệt Pre-training và Post-training
+Hiểu Next-Token Prediction, Scaling Laws, SFT, RLHF và DPO.
+04 Triển khai LLM trên hạ tầng riêng
+Áp dụng quantization (GGUF, GPTQ, AWQ) và serve model bằng 
+Ollama.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 03
+P H ẦN 1 Kiến trúc LLM Attention, Transformer Block, Pre-training, Post-training, Distillation
+P H ẦN 2 Serving Local LLM Open-source landscape, Quantization, Ollama, Custom Modelfile
+P H ẦN 3 Tổng kết Hỏi đáp và câu hỏi phỏng vấn mẫu
+
+--- Slide 4 ---
+01
+Kiến Trúc LLM
+Attention, Transformer Block, Pre -training, Post-training
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  T O K E N I Z A T I O N
+Từ văn bản đến số: Tokenization
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 05
+Model không đọc chữ — nó đọc số nguyên (token id). Tokenizer là cầu nối biến văn bản thô thành sequence token id trước khi vào Embedding.
+"Xin chào các bạn!"
+↓  tokenizer
+["Xin", " chào", " các", " bạn", "!"]
+↓  vocab lookup
+[15823, 4567, 289, 1234, 56]
+Thuật toán Model dùng Đặc điểm
+BPE (Byte-Pair Encoding) GPT-2/3/4 Gộp cặp byte thường gặp
+WordPiece BERT Tương tự BPE, likelihood-
+based
+SentencePiece Llama, T5, Mistral Raw text, đa ngôn ngữ tốt
+Tiktoken GPT-3.5/4 BPE tối ưu bằng Rust
+Ý nghĩa của vocab size
+Llama 3 có vocab 128k — càng lớn càng ít token cho cùng lượng text (chi phí thấp 
+hơn), nhưng embedding matrix nặng hơn.
+Ghi nhớ khi tính token
+1 token ≈ 0.75 từ tiếng Anh. Tiếng Việt tốn nhiều token hơn tiếng Anh cho cùng nội 
+dung do tokenizer chưa tối ưu cho tiếng Việt.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Trước Attention: RNN / LSTM
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 06
+Trước khi Attention ra đời, RNN và LSTM là kiến trúc chuẩn để xử lý dữ liệu dạng chuỗi (câu văn, tín hiệu thời gian).
+h1
+x₁
+h2
+x₂
+h3
+x₃
+... hₙ
+xₙ
+Mỗi bước phải chờ hidden state của bước trước — xử lý tuần tự, không thể song song.
+Vanishing gradient
+Câu càng dài, gradient càng suy giảm qua nhiều bước 
+— model khó học phụ thuộc xa (long-range 
+dependency).
+Không song song hoá được
+Bước t phụ thuộc trực tiếp vào bước t-1 → training và 
+inference đều chậm trên chuỗi dài.
+Thông tin “mờ nhạt”
+LSTM dùng gate để giảm bớt, nhưng không giải quyết 
+triệt để việc thông tin đầu câu bị lãng quên.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Attention: Nhìn trực tiếp, không cần tuần tự
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 07
+– Attention cho phép model nhìn trực tiếp đến bất kỳ vị trí nào 
+trong sequence, bất kể khoảng cách.
+– Loại bỏ ràng buộc xử lý tuần tự của RNN/LSTM → toàn bộ 
+sequence được tính toán song song.
+– Đây là nền tảng cho toàn bộ kiến trúc Transformer hiện đại 
+(GPT, Llama, Qwen...).
+Con mèo ngồi trên chiếc ghế mà nó thích nhất
+“nó” attend trực tiếp đến “mèo” — cách xa 7 token, không qua bước trung gian
+
+--- Slide 8 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Scaled Dot-Product Attention
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 08
+Vector Ký hiệu Ý nghĩa
+Query Q Tôi đang tìm kiếm thông tin gì?
+Key K Tôi chứa thông tin gì?
+Value V Nội dung thực tế tôi mang theo
+Attention(Q,K,V) = softmax( Q·Kᵀ / √dₖ ) · V
+1
+Q · Kᵀ
+Ma trận điểm tương đồng giữa mọi cặp 
+token →
+2
+/ √dₖ
+Scale để tránh gradient vanishing khi dₖ
+lớn →
+3
+softmax(...)
+Chuyển thành phân phối xác suất, tổng = 
+1 →
+4
+× V
+Tổng có trọng số của các Value
+
+--- Slide 9 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Tại sao chia √dₖ? — Intuition
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 09
+– Khi dₖ lớn (ví dụ 128), dot product Q·Kᵀ có phương sai tỷ lệ với dₖ.
+– Softmax của các số quá lớn bão hoà về one-hot — một token chiếm 
+gần hết trọng số.
+– Softmax bão hoà → gradient xấp xỉ 0 → model không học được.
+– Chia √dₖ giữ phương sai ≈ 1 → softmax phân phối mượt, gradient 
+chảy được qua nhiều layer .
+Không scale (dₖ = 128)
+Q·Kᵀ có std ≈ √128 ≈ 11.3
+Softmax gần như one -hot
+Gradient triệt tiêu → training hỏng
+Có scale (chia √dₖ)
+Q·Kᵀ có std ≈ 1 (bất kể d ₖ)
+Softmax phân phối mượt
+Gradient chảy tốt qua nhiều layer
+
+--- Slide 10 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Cài đặt Attention bằng PyTorch
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 10
+import torch
+import torch.nn.functional as F
+def scaled_dot_product_attention(Q, K, V, mask=None):
+d_k = Q.shape[-1]
+scores = torch.matmul(Q, K.transpose( -2, -1)) / (d_k ** 0.5)
+if mask is not None:
+scores = scores.masked_fill(mask == 0, float(' -inf'))
+weights = F.softmax(scores, dim= -1)
+return torch.matmul(weights, V), weights
+4 bước cốt lõi
+Nhân ma trận Q, K → scale theo căn bậc hai của d_k → 
+softmax theo hàng cuối → nhân với V để lấy tổng có trọng số.
+mask tuỳ chọn
+Tham số mask dùng để triển khai causal attention — chặn 
+model nhìn về phía các token tương lai khi generate.
+
+--- Slide 11 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Multi-Head Attention
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 11
+– Thay vì 1 Attention, dùng H head song song.
+– Mỗi head học một loại quan hệ khác nhau: cú 
+pháp, ngữ nghĩa, vị trí...
+– Kết quả các head được nối (concat) rồi chiếu qua 
+một Linear chung.
+MultiHead(Q,K,V) = 
+Concat(head₁,...,headₕ)·Wᴼ
+headᵢ = Attention(Q·Wᵢ^Q, K·Wᵢ^K, V·Wᵢ^V)
+Input X
+Head 1
+quan hệ cú pháp
+Head 2
+quan hệ ngữ nghĩa
+Head 3
+quan hệ vị trí
+Concat → Linear (Wᴼ) → Output
+Ví dụ GPT-3
+GPT-3 dùng 96 attention head, mỗi head có dimension 128 (tổng d_model = 12.288).
+
+--- Slide 12 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Self-Attention vs Cross-Attention
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 12
+Cùng công thức Attention(Q,K,V), nhưng Q, K, V lấy từ đâu quyết định model đang giải bài toán gì.
+Self-Attention
+Q = K = V ← cùng sequence X
+Token "nhìn" các token khác trong cùng câu
+Dùng trong: encoder (BERT), decoder (GPT, Llama, mọi LLM)
+Học: quan hệ nội bộ giữa các token trong sequence
+Cross-Attention
+Q ← decoder, K = V ← encoder output
+Decoder "hỏi" encoder về source sequence
+Dùng trong: encoder-decoder (T5, BART , Transformer gốc)
+Học: cách map source sequence sang target sequence
+Ghi chú quan trọng
+Causal Attention (slide sau) chính là Self-Attention + causal mask — không phải một loại Attention riêng. LLM decoder-only chỉ dùng Causal Self-Attention, không có Cross-
+Attention.
+
+--- Slide 13 ---
+P H Ầ N  1  ·  A T T E N T I O N
+Causal Attention & Chi phí O(n²)
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 13
+Causal (Masked) Attention
+Token chỉ được attend đến các token trước nó — không được “nhìn tương lai” khi 
+generate.
+Token The cat sat on the
+vị trí 5 (“the”) có thể 
+attend
+có thể 
+attend
+có thể 
+attend
+có thể 
+attend
+có thể 
+attend
+mask = torch.tril(torch.ones(seq_len, seq_len))
+# [[1, 0, 0, 0, 0],
+#  [1, 1, 0, 0, 0],
+#  [1, 1, 1, 0, 0], ...]
+Chi phí O(n²) của Attention
+Ma trận Q·Kᵀ có kích thước n × n (n = số token) — compute và bộ nhớ 
+tăng bình phương theo độ dài sequence.
+Đây là lý do trực tiếp dẫn tới các kỹ thuật tối ưu inference như KV-
+cache, FlashAttention và quantization.
+
+--- Slide 14 ---
+P H Ầ N  1  ·  K I Ế N  T R Ú C  T R A N S F O R M E R
+Ba loại kiến trúc Transformer
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 15
+Transformer gốc (2017) là encoder-decoder cho dịch máy. Các biến thể sau này chọn subset phù hợp với task.
+Loại Ví dụ Attention dùng Task chính
+Encoder-only BERT , RoBERTa Bi-directional Self-Attn Classification, embedding, NER
+Encoder-Decoder T5, BART, Transformer gốc Self-Attn + Cross-Attn Translation, summarization
+Decoder-only GPT, Llama, Qwen, DeepSeek Causal Self-Attn Generation, chat — LLM hiện đại
+Vì sao LLM hiện đại đều chọn Decoder -only?
+Đơn giản (một stack thay vì hai) · Scale up hiệu quả hơn với cùng compute · Generation là task chủ đạo của LLM · In-context learning cho phép "mô phỏng" encoder-decoder 
+qua prompt mà không cần kiến trúc riêng.
+
+--- Slide 15 ---
+P H Ầ N  1  ·  K I Ế N  T R Ú C  T R A N S F O R M E R
+Kiến trúc tổng thể của LLM (Decoder-only)
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 14
+Input Embedding + Positional Encoding
+Block 1
+Block 2
+...  ×N lần (32–96 blocks)
+LM Head (Linear + Softmax)
+Next Token Probabilities
+N lớp xếp chồng
+Một Transformer decoder block (GPT, Llama...) gồm nhiều lớp 
+giống nhau xếp chồng liên tiếp — số lượng block quyết định 
+phần lớn năng lực model.
+LM Head
+Sau N block, LM Head chiếu vector ẩn về không gian vocabulary 
+rồi áp dụng softmax để ra phân phối xác suất của token tiếp 
+theo.
+
+--- Slide 16 ---
+P H Ầ N  1  ·  K I Ế N  T R Ú C  T R A N S F O R M E R
+Positional Encoding
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 16
+Transformer không có khái niệm thứ tự tự nhiên — Attention xử lý các token song song, không phân biệt trước-sau. Positional Encoding được cộng vào token 
+embedding trước khi vào Block đầu tiên để mã hoá vị trí.
+Loại Ví dụ Đặc điểm
+Absolute (learned) GPT-2, BERT Học vị trí, bị giới hạn bởi max_position
+Absolute (sinusoidal) Transformer gốc Công thức toán học, extrapolate được
+RoPE (Rotary) Llama, Mistral, Qwen Encode relative position — phổ biến nhất hiện nay
+ALiBi MPT Thêm bias trực tiếp vào attention scores
+Vì sao RoPE trở thành chuẩn?
+RoPE encode vị trí bằng phép quay trong không gian phức — tính chất relative position xuất hiện tự nhiên trong dot product Q·Kᵀ mà không tăng số parameter , và 
+extrapolate được sang sequence dài hơn training.
+
+--- Slide 17 ---
+P H Ầ N  1  ·  T R A N S F O R M E R  B L O C K
+Bên trong một Block
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 17
+Layer Norm (Pre-LN)
+Multi-Head Attention
++ Residual
+Layer Norm
+Feed-Forward Network
++ Residual
+Layer Normalization
+Chuẩn hoá mỗi token embedding độc lập (không phụ thuộc batch size): x_norm = (x − 
+mean(x)) / std(x) · γ + β.
+Pre-LN (GPT-2 trở đi) đặt LayerNorm trước Attention/FFN — ổn định training hơn Post-
+LN nguyên bản.
+Residual Connections
+output = x + Sublayer(x)
+Cho phép gradient chảy thẳng qua nhiều layer — giải quyết vanishing gradient khi 
+model có 32–96 block xếp chồng.
+
+--- Slide 18 ---
+P H Ầ N  1  ·  T R A N S F O R M E R  B L O C K
+Pre-LN vs Post-LN: Vị trí LayerNorm quyết định độ ổn định
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 18
+Post-LN (Transformer gốc, 2017)
+Input x
+Sublayer (Attn/FFN)
++ Residual
+LayerNorm
+Output
+Pre-LN (GPT-2 trở đi, mọi model hiện đại)
+Input x
+LayerNorm
+Sublayer (Attn/FFN)
++ Residual
+Output
+Vì sao Pre -LN ổn định hơn?
+Post-LN: gradient qua N layers phải chảy qua N LayerNorm — dễ explode hoặc vanish khi N lớn. Pre-LN: residual path là identity xuyên suốt → gradient chảy thẳng qua N block mà 
+không bị biến dạng, cho phép train model rất sâu (32–96 blocks) mà không cần warmup phức tạp.
+
+--- Slide 19 ---
+P H Ầ N  1  ·  T R A N S F O R M E R  B L O C K
+Feed-Forward Network: GELU vs SwiGLU
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 19
+Transformer gốc / GPT -2
+2 Linear với GELU, d_ff ≈ 4 × d_model
+FFN(x) = W2 · GELU(W1·x + b1) + b2
+Model hiện đại (Llama, Mistral)
+SwiGLU — 3 Linear (gated), d_ff ≈ 2/3 × 4 × d_model
+FFN(x) = W2 · (Swish(W1·x) ⊙ W3·x)
+GELU vs SwiGLU
+Các model hiện đại chuyển sang SwiGLU (gated, 3 ma trận) cho chất lượng tốt hơn 
+— bù lại d_ff giảm còn ~2/3 để giữ tổng số tham số tương đương.
+FFN là “bộ nhớ” của model
+Nghiên cứu cho thấy FFN lưu trữ factual knowledge (kiến thức sự kiện), trong khi 
+Attention xử lý quan hệ ngữ cảnh giữa các token.
+
+--- Slide 20 ---
+P H Ầ N  1  ·  T R A N S F O R M E R  B L O C K
+Kích thước Parameters & GQA
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 20
+Thành phần Ước lượng
+Token embedding 128.000 × 4096 ≈ 0.5B
+Mỗi Attention (MHA thuần) 4 × 4096² ≈ 67M
+Mỗi FFN (SwiGLU, 3 Linear) 3 × 4096 × 14336 ≈ 176M
+1 Block tổng ~240M
+32 Block ~7.5B
+Tổng model (~Llama 3 8B) ~8B params
+Grouped-Query Attention (GQA)
+Công thức 4 × 4096² chỉ đúng cho Multi -Head Attention thuần. Các model hiện 
+đại (Llama 3, Qwen 2.5, Mistral) dùng GQA — nhiều query head chia sẻ chung 
+một nhóm K/V head.
+Ví dụ: Llama 3 8B có 32 query head nhưng chỉ 8 K/V head → K và V chỉ chiếm 2 
+× 4096 × 1024 thay vì 2 × 4096².
+Kết quả: giảm đáng kể kích thước KV -cache lúc inference, nên tham số Attention 
+thực tế nhỏ hơn ước lượng MHA.
+
+--- Slide 21 ---
+P H Ầ N  1  ·  P R E - T R A I N I N G
+Mục tiêu & Next-Token Prediction
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 21
+– Pre-training xây dựng world knowledge và language 
+understanding từ lượng văn bản khổng lồ.
+– Đây là bước tốn kém nhất trong vòng đời model — hàng triệu 
+đô la GPU compute.
+– Model học dự đoán token tiếp theo, tối thiểu hoá cross-
+entropy loss.
+Sau hàng tỷ ví dụ, model học
+Ngữ pháp và cú pháp · Kiến thức thực tế · Code, toán học, logic · Nhiều ngôn 
+ngữ đồng thời
+Text: "Hà Nội là thủ đô của Việt"
+↑
+Model dự đoán: "Nam"
+Loss = -log P(Nam | Hà, Nội, là,
+thủ, đô, của, Việt)
+Objective
+Next-Token Prediction là mục tiêu huấn luyện duy nhất ở giai đoạn pre-training — đơn 
+giản nhưng cực kỳ hiệu quả ở quy mô lớn.
+
+--- Slide 22 ---
+P H Ầ N  1  ·  P R E - T R A I N I N G
+Dữ liệu Pre-training & Scaling Laws
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 22
+67
+16
+8
+5
+5
+0 10 20 30 40 50 60 70 80
+Common Crawl
+Other curated
+Code
+Books
+Wikipedia
+Dữ liệu Pre-training — Llama 3
+Data quality > Data quantity
+Llama 3 dùng 15 nghìn tỷ tokens với filtering nghiêm ngặt. Model yếu thường do 
+data xấu, không phải do ít data.
+Scaling Laws (Chinchilla, 2022)
+Tokens tối ưu ≈ 20 × số parameters.
+Model 7B → train trên ~140B tokens.
+Model 70B → train trên ~1.4T tokens.
+
+--- Slide 23 ---
+P H Ầ N  1  ·  P R E - T R A I N I N G
+Kỹ thuật quan trọng trong Pre-training
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 23
+Mixed Precision (BF16/FP16)
+Weights lưu FP32, compute bằng BF16/FP16. Giảm 
+~2× VRAM, tăng ~2× tốc độ training.
+Gradient Checkpointing
+Không lưu tất cả activation — tính lại khi backward. 
+Giảm VRAM ~√N lần, tăng thời gian ~30%.
+Learning Rate Schedule
+Warmup tuyến tính ở đầu, sau đó cosine decay —
+giúp training ổn định và hội tụ tốt hơn.
+LR warmup
+cosine decay Steps →
+
+--- Slide 24 ---
+P H Ầ N  1  ·  P O S T - T R A I N I N G
+Tổng quan & Mục tiêu
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 24
+Base model sau pre-training biết rất nhiều nhưng không biết cách trả lời câu hỏi — nó chỉ “tiếp tục văn bản” . Post-training biến base model thành assistant hữu ích, 
+an toàn, và đúng format.
+Base Model
+(Llama 3 Base) →
+Assistant Model
+(Llama 3 Instruct)
+Bước 1 — SFT
+Dạy model format hội thoại và cách làm theo instruction
+→
+Bước 2 — Alignment
+RLHF hoặc DPO — căn chỉnh theo preference: helpful, honest, harmless
+
+--- Slide 25 ---
+P H Ầ N  1  ·  P O S T - T R A I N I N G
+Giai đoạn 1 — Supervised Fine-tuning (SFT)
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 25
+SFT là gì?
+Fine-tune model trên các cặp (instruction, response) chất lượng cao. 
+Loss chỉ tính trên phần assistant response, không tính user/system.
+Nguồn dữ liệu:
+— Human-written (chất lượng cao, đắt)
+— Teacher model generated (distillation)
+— Tập open-source: OpenAssistant, Dolly, ShareGPT
+# Dữ liệu SFT có format:
+{ "messages": [
+{"role": "system",
+"content": "Bạn là trợ lý hữu ích."},
+{"role": "user",
+"content": "Giải thích attention
+mechanism."},
+{"role": "assistant",
+"content": "Attention mechanism
+là..."}
+]}
+# Loss chỉ tính trên phần assistant
+# response (không tính user/system)
+
+--- Slide 26 ---
+P H Ầ N  1  ·  P O S T - T R A I N I N G
+Vì sao SFT chưa đủ? Cần Preference Signal
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 26
+SFT dạy model bắt chước response tốt, nhưng không dạy được sự khác biệt giữa response tốt và kém.
+SFT: học bắt chước
+Model chỉ thấy các cặp (prompt, good_response) — học phân phối 
+"response mẫu trông như thế nào".
+Vấn đề: giữa hai response cùng "đúng", model không biết cái nào hay hơn, 
+an toàn hơn, dễ đọc hơn — nên có thể đưa ra bất kỳ cái nào trong hai.
+Alignment: học phân biệt
+RLHF / DPO cho model thấy các cặp (chosen, rejected) — dạy model phân biệt 
+"cái nào tốt hơn".
+Kết quả: model tối ưu theo preference thật của người dùng — helpful, honest, 
+harmless — thay vì chỉ đúng format bề ngoài.
+
+--- Slide 27 ---
+P H Ầ N  1  ·  P O S T - T R A I N I N G
+RLHF — Reinforcement Learning from Human Feedback
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 27
+Mục tiêu: model không chỉ cần đúng mà còn cần phù hợp với preference của người dùng (helpful, honest, harmless).
+1
+1. Thu thập preference
+Prompt → [Response A] vs [Response B] → Human chọn 
+cái tốt hơn
+→
+2
+2. Train Reward Model
+RM(prompt, response) → scalar score →
+3
+3. RL fine-tuning (PPO)
+Policy (LLM) tối đa hoá reward từ RM, kèm KL penalty để 
+không “cheat” quá xa base model
+Thách thức của RLHF
+Tốn kém (cần human raters) · Reward hacking — model “gian lận” để có score cao mà không thực sự tốt · PPO phức tạp và không ổn đ ịnh.
+
+--- Slide 28 ---
+P H Ầ N  1  ·  P O S T - T R A I N I N G
+DPO — Direct Preference Optimization
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 28
+– Không cần Reward Model riêng biệt.
+– Fine-tune trực tiếp từ preference pairs (chosen / rejected).
+– Đơn giản hơn PPO, ổn định hơn, kết quả tương đương RLHF.
+Trend hiện nay
+Hầu hết open-source models (Llama 3, Qwen 2.5, Mistral) dùng DPO hoặc biến 
+thể (SimPO, IPO) thay vì RLHF truyền thống.
+{
+"prompt": "Tại sao bầu trời màu xanh?",
+"chosen": "Bầu trời xanh do tán xạ
+Rayleigh...",
+"rejected": "Bầu trời màu xanh vì
+trời xanh."
+}
+# DPO loss tối ưu trực tiếp từ
+# preference pairs — không cần PPO
+
+--- Slide 29 ---
+P H Ầ N  1  ·  P O S T - T R A I N I N G
+Base Model vs Instruct Model
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 29
+Base Model Instruct / Chat Model
+Hành vi Tiếp tục văn bản Trả lời câu hỏi
+Ví dụ Llama-3-8B Llama-3-8B-Instruct
+Dùng khi Fine-tune thêm, research Production, end-user
+System prompt Không hiểu Hiểu và tuân theo
+Quy trình tổng quát
+Base Model
+↓ SFT (dạy format)
+↓ RLHF hoặc DPO (alignment)
+Chat / Instruct Model — Helpful + Safe
+
+--- Slide 30 ---
+P H Ầ N  1  ·  K N O W L E D G E  D I S T I L L A T I O N
+Tổng quan & Mục tiêu
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 30
+Distillation chuyển giao “kiến thức” từ model lớn (teacher) sang model nhỏ (student) — một cách train ra model nhỏ hơn thay vì n én model có sẵn.
+Teacher (70B)
+Chậm, đắt
+Distillation
+Process
+Student (7B)
+Nhanh, rẻ
+Mục tiêu
+Student đạt chất lượng gần bằng teacher nhưng nhỏ hơn nhiều lần, phục vụ nhanh hơn và rẻ hơn — đánh đổi giữa năng lực và chi phí vận hành.
+
+--- Slide 31 ---
+P H Ầ N  1  ·  K N O W L E D G E  D I S T I L L A T I O N
+Các phương pháp Distillation
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 31
+Response Distillation (Data Distillation)
+Dùng teacher model tạo training data cho student, sau đó fine -tune student 
+trên chính bộ dữ liệu này.
+Đơn giản, dễ triển khai — chỉ cần generate rồi fine -tune như SFT thông 
+thường.
+Logit Distillation (KL Divergence)
+Student học từ soft probability distribution của teacher thay vì hard labels.
+Giúp student hiểu được relationship giữa các token (ví dụ: “con mèo” gần nghĩa 
+với “con chó” hơn “con vật” chung chung).
+
+--- Slide 32 ---
+P H Ầ N  1  ·  K N O W L E D G E  D I S T I L L A T I O N
+So sánh các kỹ thuật thu nhỏ model
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 32
+Phương pháp Cơ chế Kết quả
+Distillation Train lại model nhỏ hơn Model nhỏ hơn, architecture khác
+Quantization Giảm precision của weights Model nhỏ hơn, cùng architecture
+Pruning Xoá weights không quan trọng Model thưa, cùng architecture
+Distillation (train) vs Quantization (deploy)
+Distillation tạo ra model mới ở giai đoạn training — gần với Pre-train/Post-train. Quantization là kỹ thuật áp dụng lúc deploy m odel có sẵn — sẽ được trình bày chi 
+tiết ở Phần 2.
+
+--- Slide 33 ---
+P H Ầ N  1  ·  I N F E R E N C E
+Sinh text: Từ Probabilities đến câu hoàn chỉnh
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 33
+Sau forward pass, model cho ra phân phối xác suất cho token tiếp theo. Cách chọn token quyết định phong cách output.
+Chiến lược Cách chọn token Đặc điểm
+Greedy argmax — luôn chọn token xác suất cao nhất Deterministic, đơn điệu, hay lặp
+Sampling Sample theo phân phối gốc Đa dạng nhưng dễ mất kiểm soát
+Temperature T Chia logits cho T rồi softmax T thấp → gần greedy, T cao → đa dạng
+Top-k Chỉ sample từ k token có xác suất cao nhất Giới hạn cứng, tránh token vô nghĩa
+Top-p (nucleus) Sample từ tập nhỏ nhất có tổng xác suất ≥ p Thích ứng theo độ chắc chắn
+Trong thực tế
+Thường kết hợp: temperature + top-p (ví dụ Ollama mặc định T=0.7, top_p=0.9) để cân bằng tính đa dạng và mạch lạc.
+T thấp (0.1–0.3) cho factual QA, T cao (0.8–1.0) cho creative writing.
+
+--- Slide 34 ---
+P H Ầ N  1  ·  T Ổ N G  K Ế T
+Tóm tắt Kiến trúc LLM
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 34
+Input Tokens
+Token Embedding + RoPE
+×32 Transformer Blocks
+LM Head (Linear + Softmax)
+Next Token Probabilities
+Giai đoạn Mục tiêu Chi phí Kết quả
+Pre-training World knowledge Hàng triệu USD Base model
+SFT Instruction following Hàng nghìn USD Đúng format
+RLHF / DPO Alignment Vài nghìn USD Helpful + 
+Harmless
+Điểm mấu chốt
+Attention giải quyết long-range dependency, Transformer Block xếp chồng N lần, Pre-
+training xây kiến thức, Post-training biến model thành assistant hữu ích.
+
+--- Slide 35 ---
+C H U Y Ể N  T I Ế P
+Model 8B nặng thật sự bao nhiêu? Chạy được ở đâu?
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 35
+Trước khi vào Phần 2, hãy tính xem một model "vừa vừa" như Llama 3 8B tốn bao nhiêu VRAM để thấy vì sao cần Quantization và Serving framework.
+Thành phần Công thức Llama 3 8B
+Weights (FP16) 8B params × 2 bytes ~16 GB
+Weights (INT4) 8B params × 0.5 bytes ~4 GB
+KV-cache @ 4k context (FP16) 2 × L × H_kv × d × ctx × 2 ~0.5 GB
+KV-cache @ 32k context (FP16) tăng tuyến tính theo ctx ~4 GB
+Activations (batch=1) phụ thuộc batch & seq vài trăm MB
+Bài toán cần giải quyết trong Phần 2
+Model 8B ở FP16 cần ~16 GB VRAM chỉ cho weights — vượt quá GPU consumer phổ biến (RTX 3060 12GB, RTX 4070 12GB).
+Giải pháp: Quantization (INT4 giảm 4×) + serving framework như Ollama.
+
+--- Slide 36 ---
+02
+Serving Local LLM
+Open-source landscape, Quantization, Ollama
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 36
+
+--- Slide 37 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+Vì sao chạy LLM local?
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 37
+– Kiểm soát hoàn toàn về privacy — dữ liệu không rời khỏi hạ 
+tầng nội bộ.
+– Kiểm soát chi phí — không phụ thuộc vào giá theo token của 
+bên thứ ba.
+– Kiểm soát latency — không phụ thuộc mạng và tải của API bên 
+ngoài.
+Nội dung Phần 2
+Landscape open-source, kỹ thuật quantization và cách serve model bằng 
+Ollama.
+1
+Chọn model
+Llama, Qwen, Gemma, 
+Mistral, Phi, DeepSeek...
+→
+2
+Quantize
+Giảm precision để vừa 
+VRAM/RAM sẵn có
+→
+3
+Serve
+Ollama, vLLM hoặc TGI 
+tuỳ quy mô
+
+--- Slide 38 ---
+P H Ầ N  2  ·  L A N D S C A P E
+Open-source LLM Landscape
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 38
+Trước khi triển khai, cần chọn dòng model phù hợp với bài toán — dưới đây là các lựa chọn phổ biến nhất hiện nay.
+Dòng model Tổ chức Điểm mạnh
+Llama 3.x Meta Hiệu năng tốt, cộng đồng lớn, permissive license
+Qwen 2.5 / 3 Alibaba Đa ngôn ngữ, code, math xuất sắc
+Gemma 3 Google Nhẹ, chạy tốt trên GPU yếu
+Mistral / Mixtral Mistral AI MoE architecture, hiệu quả compute
+Phi-4 Microsoft Small model, reasoning mạnh
+DeepSeek-R1 DeepSeek Reasoning, math, code cực mạnh
+
+--- Slide 39 ---
+P H Ầ N  2  ·  L A N D S C A P E
+Vietnamese LLMs
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 39
+Model Base Ghi chú
+Vistral-7B-Chat Mistral 7B Fine-tuned tiếng Việt bởi Viet-Mistral team
+PhoGPT GPT-J Model tiếng Việt từ VinAI Research
+SeaLLM Llama 2 Đa ngôn ngữ Đông Nam Á, bao gồm tiếng Việt
+Qwen2.5 (multilingual) Qwen 2.5 Hỗ trợ tiếng Việt tốt trong model đa ngôn ngữ
+Lựa chọn model cho tiếng Việt
+Năm 2026, các model đa ngôn ngữ lớn như Qwen 2.5 và Llama 3.x thường cho chất lượng tiếng Việt tốt hơn các model tiếng Việt chuyên biệt kích thước nhỏ hơn, nhờ training 
+data phong phú hơn.
+
+--- Slide 40 ---
+P H Ầ N  2  ·  T Ố I  Ư U  I N F E R E N C E
+KV-cache: Vì sao context dài tốn VRAM
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 40
+– Khi generate token thứ n, Attention cần K, V của toàn bộ n-1 token 
+đã sinh trước đó.
+– Insight: K, V của token cũ không đổi qua các bước — chỉ cần tính 
+Q, K, V cho token mới.
+– Cache lại K, V → giảm compute mỗi step từ O(n²) xuống O(n).
+– Đánh đổi: cache tốn VRAM tỷ lệ với context length × số layer × số 
+head.
+# KV-cache size (Llama 3 8B, FP16):
+size = 2 × n_layers × n_kv_heads
+× d_head × seq_len × 2 bytes
+# Context 4k tokens:
+2 × 32 × 8 × 128 × 4096 × 2
+≈ 0.5 GB
+# Context 32k tokens:
+≈ 4 GB (chỉ riêng cache!)
+GQA giảm KV-cache 4×
+Llama 3 8B dùng 8 K/V head thay vì 32 (như MHA thuần) → KV-cache giảm 4×. Đây chính là lý do GQA (slide 15) là chuẩn của mọi model hiện đại phục vụ context dài.
+
+--- Slide 41 ---
+P H Ầ N  2  ·  Q U A N T I Z A T I O N
+Vấn đề: Model full precision quá nặng
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 41
+Quantization giảm số bit để biểu diễn mỗi weight → giảm VRAM, tăng tốc inference.
+32
+16
+5
+0
+5
+10
+15
+20
+25
+30
+35
+FP32 FP16 INT4
+FP32 → FP16
+32 GB → 16 GB VRAM. Chất lượng gần như baseline, dùng cho training và 
+serving GPU mạnh.
+FP16 → INT4
+16 GB → 4–5 GB VRAM. Chạy được trên GPU tiêu dùng như RTX 3060 12GB —
+phù hợp local deployment.
+
+--- Slide 42 ---
+P H Ầ N  2  ·  Q U A N T I Z A T I O N
+Vì sao giảm precision không phá model?
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 42
+– Weight distribution của LLM tập trung quanh 0, phân phối gần 
+Gaussian.
+– Vài bit đủ để biểu diễn phần lớn thông tin — bit thấp mất nhiễu, 
+không phải tín hiệu.
+– LLM overparameterization: có nhiều weight "dư" → model chịu 
+được nhiễu quantization.
+– AWQ giữ nguyên ~1% weight quan trọng nhất (dựa trên activation), 
+quantize phần còn lại — mất mát tối thiểu.
+Kết quả empirical
+INT8 mất ~1–2% chất lượng. INT4 mất ~3–5%. Model càng lớn càng chịu được 
+quantization tốt hơn — vì có nhiều redundancy hơn.
+Ranh giới an toàn
+Dưới 3-bit chất lượng bắt đầu giảm nhanh và không tuyến tính. Đây là lý do các 
+format phổ biến dừng ở 4-bit (Q4_K_M, INT4) — điểm ngọt về chất lượng và 
+kích thước.
+
+--- Slide 43 ---
+P H Ầ N  2  ·  Q U A N T I Z A T I O N
+Các loại Precision
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 43
+Precision VRAM (8B model) Chất lượng Dùng khi
+FP32 ~32 GB Baseline Training research
+BF16 / FP16 ~16 GB ≈ FP32 Training, serving GPU mạnh
+INT8 ~8 GB -1 đến -2% Production server
+INT4 ~4 GB -3 đến -5% Consumer GPU, local
+1
+FP32
+~32 GB · Full precision
+→
+2
+FP16
+~16 GB · Training / serving
+→
+3
+INT8
+~8 GB · Good balance
+→
+4
+INT4
+~4-5 GB · RAM-constrained
+
+--- Slide 44 ---
+P H Ầ N  2  ·  Q U A N T I Z A T I O N
+Format Quantization: GGUF
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 44
+Ưu điểm
+Chạy được trên CPU, không cần GPU.
+Ollama sử dụng format này làm mặc định.
+Hỗ trợ mixed precision: Q4_K_M, Q5_K_M, Q8_0.
+Naming convention:
+Q4_K_M → 4-bit, K-quant, Medium size
+Q5_K_S → 5-bit, K-quant, Small size
+Q8_0   → 8-bit, original method
+llama.cpp
+GGUF là format của dự án llama.cpp — nền tảng chạy inference LLM hiệu quả trên 
+CPU thuần.
+
+--- Slide 45 ---
+P H Ầ N  2  ·  Q U A N T I Z A T I O N
+Format Quantization: GPTQ & AWQ
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 45
+GPTQ
+Post-Training Quantization — quantize sau khi train.
+Chạy tốt trên GPU NVIDIA, thường có sẵn trên HuggingFace.
+Thư viện: auto-gptq, optimum.
+Dùng khi: có GPU, cần INT4 nhưng chất lượng tốt hơn GGUF.
+AWQ — Activation-aware Weight Quantization
+Bảo toàn weights quan trọng dựa trên phân tích activation.
+Chất lượng tốt hơn GPTQ ở cùng bit-width.
+Thư viện: autoawq.
+Kết quả: ít degradation hơn nhờ không quantize các weight then chốt.
+
+--- Slide 46 ---
+P H Ầ N  2  ·  Q U A N T I Z A T I O N
+Format Quantization: BitsAndBytes (bnb)
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 46
+from transformers import AutoModelForCausalLM,
+BitsAndBytesConfig
+import torch
+bnb_config = BitsAndBytesConfig(
+load_in_4bit=True,
+bnb_4bit_quant_type="nf4",
+bnb_4bit_compute_dtype=torch.bfloat16,
+bnb_4bit_use_double_quant=True,
+)
+model = AutoModelForCausalLM.from_pretrained(
+"meta-llama/Llama-3.2-3B-Instruct",
+quantization_config=bnb_config,
+device_map="auto",
+)
+Ưu điểm
+Tích hợp tốt với HuggingFace, dùng được cùng PEFT/LoRA. 
+Quantize on-the-fly ngay khi load model.
+Nhược điểm
+Chỉ chạy trên GPU NVIDIA có CUDA — không phù hợp 
+deployment CPU-only hoặc Apple Silicon.
+
+--- Slide 47 ---
+P H Ầ N  2  ·  O L L A M A
+Ollama là gì? Cài đặt & chạy
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 47
+Ollama là tool đơn giản nhất để chạy LLM local — tương tự Docker nhưng cho AI models.
+# Cài đặt (Linux/Mac)
+curl -fsSL https://ollama.ai/install.sh | sh
+# Pull và chạy model
+ollama pull llama3.2:3b
+ollama run llama3.2:3b "Xin chào! Bạn là ai?"
+# Serve API (mặc định port 11434)
+ollama serve
+
+--- Slide 48 ---
+P H Ầ N  2  ·  O L L A M A
+Ollama REST API & OpenAI-compatible SDK
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 48
+Ollama REST API
+import requests
+response = requests.post(
+"http://localhost:11434/api/chat",
+json={
+"model": "llama3.2:3b",
+"messages": [
+{"role": "user",
+"content": "Giải thích
+transformer trong 3 câu."}
+],
+"stream": False,
+}
+)
+print(response.json()["message"]["content"])
+OpenAI-compatible SDK
+from openai import OpenAI
+# Ollama expose OpenAI-compatible
+# endpoint
+client = OpenAI(
+base_url="http://localhost:11434/v1",
+api_key="ollama",  # Không cần key thật
+)
+response = client.chat.completions.create(
+model="llama3.2:3b",
+messages=[{"role": "user",
+"content": "Hello!"}],
+)
+print(response.choices[0].message.content)
+
+--- Slide 49 ---
+P H Ầ N  2  ·  O L L A M A
+Custom Modelfile: Cú pháp
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 49
+Modelfile cho phép tạo model với system prompt, parameters và template tuỳ chỉnh — giống Dockerfile cho AI.
+FROM llama3.2:3b
+SYSTEM """
+Bạn là Minh, trợ lý AI người Việt Nam.
+Bạn luôn:
+- Trả lời bằng tiếng Việt, tự nhiên
+- Dùng xưng hô phù hợp (tôi/bạn)
+- Giải thích rõ ràng, có ví dụ cụ thể
+- Thừa nhận khi không biết thay vì
+đoán mò
+"""
+PARAMETER temperature 0.7
+PARAMETER top_p 0.9
+PARAMETER num_ctx 4096
+SYSTEM
+Định nghĩa system prompt mặc định — nhân cách và hành 
+vi của model.
+PARAMETER
+Điều chỉnh temperature, top_p, num_ctx (context window 
+size) và các tham số sinh văn bản khác.
+
+--- Slide 50 ---
+P H Ầ N  2  ·  O L L A M A
+Ví dụ: Vietnamese Legal Assistant
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 50
+FROM llama3.2:3b
+SYSTEM """
+Bạn là chuyên gia pháp lý Việt Nam với
+kiến thức về luật doanh nghiệp, luật lao
+động và luật dân sự. Khi trả lời:
+1. Trích dẫn điều luật cụ thể khi có thể
+2. Phân biệt thông tin chắc chắn vs cần
+xác minh thêm
+3. Khuyến nghị tư vấn luật sư cho vụ việc
+phức tạp
+"""
+PARAMETER temperature 0.3
+PARAMETER num_ctx 8192
+temperature 0.3
+Thấp hơn cho factual answers — giảm tính ngẫu 
+nhiên khi trả lời câu hỏi pháp lý.
+num_ctx 8192
+Context lớn hơn để xử lý tài liệu pháp lý dài — điều 
+luật, hợp đồng nhiều trang.
+ollama create legal-assistant -f Modelfile
+
+--- Slide 51 ---
+P H Ầ N  2  ·  T Ổ N G  K Ế T
+Chọn Setup Local LLM
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 51
+Kịch bản Recommended setup
+Laptop cá nhân, thử nghiệm Ollama + Llama 3.2 3B Q4
+Desktop gaming GPU Ollama + Llama 3.2 8B Q5_K_M
+Server RTX 4090 24GB Ollama + Qwen2.5 14B Q8 hoặc 32B Q4
+Production multi-user vLLM + FP16/AWQ
+1
+GPU mạnh (≥8GB)
+GPTQ/AWQ trực tiếp hoặc BitsAndBytes 4-bit
+→
+2
+GPU yếu / Apple Silicon
+Ollama + GGUF Q4_K_M
+→
+3
+CPU only
+Ollama + GGUF Q4_K_M (model ≤ 7B)
+
+--- Slide 52 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Attention, Pre/Post -training, Quantization hay Ollama đều hoan nghênh.
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 52
+
+--- Slide 53 ---
+M O C K  I N T E R V I E W  ·  K I Ế N  T R Ú C  L L M
+Câu hỏi phỏng vấn — Attention & Transformer
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 53
+Q1 Tại sao Attention thay thế được RNN/LSTM trong xử lý sequence dài? Nêu vấn đề cụ thể mà RNN gặp phải.
+Q2 Giải thích vai trò của việc chia tỷ lệ (scale) cho √d ₖ trong công thức Scaled Dot -Product Attention.
+Q3 Multi-Head Attention mang lại lợi ích gì so với việc chỉ dùng một head Attention duy nhất?
+Q4 Causal Attention được triển khai như thế nào bằng attention mask? Vì sao cần thiết khi generate text?
+Q5 Tại sao Attention có độ phức tạp O(n²)? Điều này ảnh hưởng gì đến việc phục vụ sequence dài?
+
+--- Slide 54 ---
+M O C K  I N T E R V I E W  ·  K I Ế N  T R Ú C  L L M
+Câu hỏi phỏng vấn — Training & Distillation
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 54
+Q1 So sánh Pre-LN và Post-LN trong Transformer Block. Vì sao model hiện đại ưu tiên Pre -LN?
+Q2 Vì sao các model hiện đại như Llama, Mistral chuyển từ GELU sang SwiGLU trong Feed -Forward Network?
+Q3 Grouped-Query Attention (GQA) giải quyết vấn đề gì so với Multi -Head Attention thuần?
+Q4 Nêu sự khác biệt cốt lõi giữa SFT , RLHF và DPO trong quy trình Post -training.
+Q5 Phân biệt Knowledge Distillation, Quantization và Pruning — ba kỹ thuật đều nhằm thu nhỏ model.
+
+--- Slide 55 ---
+M O C K  I N T E R V I E W  ·  S E R V I N G  L O C A L  L L M
+Câu hỏi phỏng vấn — Quantization & Ollama
+KIẾ N T RÚC L L M & SE RVI NG LOCA L L LM 55
+Q1 Quantization đánh đổi điều gì giữa kích thước model, tốc độ inference và chất lượng đầu ra?
+Q2 So sánh GGUF, GPTQ và AWQ — khi nào nên chọn định dạng nào cho bài toán cụ thể?
+Q3 Ý nghĩa của ký hiệu Q4_K_M trong naming convention của GGUF là gì?
+Q4 Tại sao BitsAndBytes chỉ chạy được trên GPU NVIDIA có CUDA, không phù hợp CPU -only deployment?
+Q5 Với một server có RTX 4090 24GB phục vụ nhiều người dùng cùng lúc, bạn sẽ chọn setup nào và vì sao?

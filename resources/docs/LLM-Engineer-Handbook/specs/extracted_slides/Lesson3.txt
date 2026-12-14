@@ -1,0 +1,653 @@
+--- Slide 1 ---
+L L M  E N G I N E E R
+Fine-tuning LLM
+với LoRA & QLoRA
+Từ decision framework đến thực hành fine-tune Llama trên GPU với QLoRA và TRL.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+FI NE -TU NI NG L L M · LoRA  & QL oRA 02
+01 Ra quyết định đúng
+Biết khi nào nên fine-tune, khi nào chỉ cần Prompt Engineering 
+hoặc RAG — tránh đầu tư sai chỗ.
+02 Hiểu nguyên lý LoRA
+Nắm được low-rank hypothesis, cơ chế toán học của LoRA, và ý 
+nghĩa của các hyperparameter r, alpha, target_modules.
+03 Áp dụng QLoRA
+Kết hợp 4-bit quantization + LoRA để fine-tune model 8B trên 
+GPU consumer 24GB VRAM.
+04 Fine-tune Llama end-to-end
+Toàn bộ pipeline: chuẩn bị data Alpaca, train với TRL SFTTrainer, 
+merge adapter, push lên Hugging Face Hub.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+FI NE -TU NI NG L L M · LoRA  & QL oRA 03
+P H ẦN 1 Decision Framework Khi nào Prompt, khi nào RAG, khi nào Fine-tune
+P H ẦN 2 PEFT & LoRA Low-rank hypothesis, hyperparameters, chọn rank
+P H ẦN 3 QLoRA 4-bit quantization + LoRA, fine-tune trên GPU 24GB
+P H ẦN 4 Thực hành với TRL SFTTrainer , data prep, training loop cho Llama
+P H ẦN 5 Merge & Deploy Gộp adapter vào base, push lên Hugging Face Hub
+
+--- Slide 4 ---
+01
+Decision Framework
+Prompt Engineering vs RAG vs Fine -tuning
+FI NE -TU NI NG L L M · LoRA  & QL oRA 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  T Ổ N G  Q U A N
+Câu hỏi quan trọng nhất trước khi fine-tune
+FI NE -TU NI NG L L M · LoRA  & QL oRA 05
+Fine-tuning tốn kém về compute, thời gian, và effort. Trước khi đầu tư, hãy xem vấn đề của bạn có thể giải quyết bằng công cụ đơn giản hơn không.
+1
+Prompt
+System prompt, few-shot examples. Chi phí thấp nhất, 
+iterate nhanh nhất. →
+2
+RAG
+Retrieval Augmented Generation. Thêm tài liệu vào 
+context để bổ sung kiến thức. →
+3
+Fine-tune
+Update weights của model. Chi phí cao nhất nhưng thay 
+đổi hành vi sâu và nhất quán.
+Nguyên tắc
+Luôn thử theo thứ tự chi phí tăng dần: Prompt → RAG → Fine -tune. Chỉ chuyển sang bước tiếp theo khi bước trước không đủ đáp ứng yêu cầu.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  F R A M E W O R K
+Decision Tree: Chọn phương án phù hợp
+FI NE -TU NI NG L L M · LoRA  & QL oRA 06
+Vấn đề của bạn?
+Cần kiến thức từ tài liệu cụ thể?RAG Pipeline
+Có
+Cần thay đổi hành vi / style?
+Không
+Prompt Engineering
+Prompt giải quyết được
+Có ≥ 1000 examples chất lượng?
+Prompt không đủ
+Fine-tuning
+Có
+Tạo synthetic data → Fine-tune
+Không
+
+--- Slide 7 ---
+P H Ầ N  1  ·  S O  S Á N H
+Prompt Engineering vs RAG vs Fine-tuning
+FI NE -TU NI NG L L M · LoRA  & QL oRA 07
+Tiêu chí Prompt Engineering RAG Fine-tuning
+Chi phí setup Thấp Trung bình Cao
+Cần training data Không Không Có (≥ 100–1000 samples)
+Kiến thức mới Không (knowledge cutoff) Có (real-time) Tích hợp vào weights
+Thay đổi hành vi Hạn chế Không Sâu và nhất quán
+Latency Thấp Trung bình (retrieval) Thấp
+Chi phí inference Cao (long context) Trung bình Thấp
+
+--- Slide 8 ---
+P H Ầ N  1  ·  D E C I S I O N
+Khi nào NÊN Fine-tune?
+FI NE -TU NI NG L L M · LoRA  & QL oRA 08
+– Cần format output rất cụ thể mà prompting không đạt được nhất quán.
+– Domain-specific style — giọng văn pháp lý, y tế, tài chính... cần đồng nhất 
+qua nhiều query.
+– Cần giảm latency và chi phí inference bằng cách rút gọn context.
+– Cần model hoạt động tốt không có internet (edge, embedded, on -device).
+– Task lặp lại hàng triệu lần — tiết kiệm chi phí prompt token dài hạn.
+Ví dụ thực tế
+Customer support bot cho một ngân hàng: cần dùng ngôn ngữ pháp lý đúng 
+chuẩn, tuân thủ format báo cáo nội bộ, chạy nhanh và rẻ vì hàng triệu 
+query/ngày, không được để lộ dữ liệu ra bên ngoài.
+Đây là trường hợp fine -tune có ROI rõ ràng.
+
+--- Slide 9 ---
+P H Ầ N  1  ·  D E C I S I O N
+Khi nào KHÔNG nên Fine-tune?
+FI NE -TU NI NG L L M · LoRA  & QL oRA 09
+– Vấn đề có thể giải quyết bằng prompting tốt hơn — thử prompt kỹ trước.
+– Cần thông tin cập nhật liên tục (giá cả, tin tức, quy định mới) — dùng 
+RAG.
+– Không có đủ labeled data chất lượng cao — fine-tune với data kém sẽ làm 
+model tệ hơn.
+– Đang ở giai đoạn proof -of-concept — chi phí cao, iteration chậm, khó thử 
+nghiệm nhanh.
+Cạm bẫy phổ biến
+Nhiều team nhảy vào fine -tune ngay khi Prompt không đạt kỳ vọng — bỏ 
+qua bước iterate prompt hoặc thử RAG.
+Kết quả: tốn hàng nghìn USD compute, model không tốt hơn baseline bao 
+nhiêu, khó rollback vì đã đầu tư nhiều.
+
+--- Slide 10 ---
+02
+PEFT & LoRA
+Parameter-Efficient Fine-Tuning và Low-Rank Adaptation
+FI NE -TU NI NG L L M · LoRA  & QL oRA 10
+
+--- Slide 11 ---
+P H Ầ N  2  ·  F U L L  F T
+Full Fine-tuning: Update toàn bộ weights
+FI NE -TU NI NG L L M · LoRA  & QL oRA 11
+Full Fine-tuning cập nhật TẤT CẢ parameters của model — cách tiếp cận truyền thống, cho chất lượng cao nhất nhưng tốn kém.
+# Tất cả weights đều được cập nhật
+for param in model.parameters():
+    param.requires_grad = True
+Đặc điểm
+Cần update backward và optimizer state cho toàn bộ parameters.
+Cho chất lượng tốt nhất khi có đủ compute và data — vẫn là baseline chuẩn để so 
+sánh với PEFT.
+Vấn đề chính
+Với Llama 3 8B ở FP16:
+— Weights: 8B × 2 bytes = 16 GB
+— Optimizer states (AdamW): ~32 GB
+— Gradient checkpointing: ~8 GB
+Tổng: ~56 GB VRAM — cần A100 80GB hoặc multi -GPU setup.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  P E F T
+PEFT: Chỉ train một phần rất nhỏ parameters
+FI NE -TU NI NG L L M · LoRA  & QL oRA 12
+Parameter-Efficient Fine-Tuning — chỉ thêm và train một số parameters nhỏ, giữ nguyên weights gốc của model.
+Full FT:    [W_original]  →  [W_updated]        (train 100% params)
+PEFT/LoRA:  [W_original]  +  [ΔW_small]         (train 0.1 –1% params)
+                              ↑
+                         Chỉ cần train ΔW nhỏ
+Lợi ích cốt lõi
+VRAM thấp hơn 5 –10× → train được model 7B –13B trên GPU consumer (RTX 3090/4090).
+Adapter nhỏ (~50 –200 MB) → dễ lưu trữ, chia sẻ, và swap giữa nhiều task khác nhau trên cùng base model.
+
+--- Slide 13 ---
+P H Ầ N  2  ·  P E F T
+So sánh các phương pháp PEFT
+FI NE -TU NI NG L L M · LoRA  & QL oRA 13
+Phương pháp % Params Trainable Memory (Llama 8B) Chất lượng
+Full FT 100% ~56 GB Baseline tốt nhất
+LoRA ~0.5–2% ~6–12 GB Gần bằng Full FT
+QLoRA ~0.5–2% ~4–6 GB Tốt (nhỏ hơn LoRA một chút)
+Prompt Tuning < 0.01% Rất thấp Thấp hơn đáng kể
+Sweet spot
+LoRA và QLoRA là điểm ngọt hiện tại: chất lượng gần Full FT nhưng chi phí thấp hơn 5 –10 lần. QLoRA đặc biệt phù hợp khi VRAM hạn  chế.
+
+--- Slide 14 ---
+P H Ầ N  2  ·  L O R A
+LoRA: Low-Rank Hypothesis
+FI NE -TU NI NG L L M · LoRA  & QL oRA 14
+Bài báo LoRA (Hu et al., 2021) đưa ra giả thiết: sự thay đổi weights khi fine -tune có "intrinsic rank" thấp — tức có thể biểu di ễn bằng tích hai ma trận 
+nhỏ.
+– Pre-training học được rất nhiều kiến thức — weights của base model đã "đầy đủ" ở dạng nào đó.
+– Fine-tuning chỉ điều chỉnh một hướng nhỏ trong không gian tham số — không cần đủ rank.
+– Nếu ΔW có rank r nhỏ (r ≪ d), ta có thể phân tích ΔW = B·A với A (r ×d), B (d×r).
+– Chỉ cần train A và B — ít hơn hàng nghìn lần so với train toàn bộ ΔW.
+
+--- Slide 15 ---
+P H Ầ N  2  ·  L O R A
+Cơ chế toán học của LoRA
+FI NE -TU NI NG L L M · LoRA  & QL oRA 15
+Weight matrix W (d × d):    Được FREEZE, không thay đổi
+LoRA matrices A (r × d), B (d × r):   Chỉ TRAIN 2 ma trận này
+Output = W·x + (B·A)·x · (α/r)
+         ↑         ↑
+     frozen    trainable
+Ma trận A
+Khởi tạo ngẫu nhiên (Gaussian).
+Kích thước (r × d) — bé hơn W nhiều lần.
+Chiếu input xuống không gian rank r.
+Ma trận B
+Khởi tạo bằng 0 → ΔW ban đầu = 0 → model bắt đầu giống hệt base 
+model.
+Kích thước (d × r) — chiếu ngược về không gian d.
+Trong quá trình train, B học dần khỏi 0.
+
+--- Slide 16 ---
+P H Ầ N  2  ·  L O R A
+Ví dụ: LoRA giảm params bao nhiêu lần?
+FI NE -TU NI NG L L M · LoRA  & QL oRA 16
+Xét một weight matrix của Llama 7B: d = 4096, chọn r = 8.
+W (frozen):    4096 × 4096 = 16,777,216 params
+A (trainable): 4096 × 8    =     32,768 params
+B (trainable):    8 × 4096 =     32,768 params
+───────────────────────────────────────────────
+Trainable total:                65,536 params
+Tỷ lệ trainable / frozen = 0.39%
+Kết luận
+Chỉ 0.4% params được train — nhưng chất lượng 
+đạt gần Full FT.
+Áp dụng cho nhiều matrix
+LoRA thường áp dụng cho tất cả attention (Q, K, V, 
+O) và FFN. Tổng trainable vẫn chỉ ~1 –2% model.
+
+--- Slide 17 ---
+P H Ầ N  2  ·  L O R A
+Hyperparameters của LoRA
+FI NE -TU NI NG L L M · LoRA  & QL oRA 17
+Parameter Ý nghĩa Giá trị thường dùng
+r (rank) Rank của ma trận decomposition — cao hơn = nhiều params hơn 8, 16, 32, 64
+lora_alpha Scaling factor — ảnh hưởng learning rate hiệu quả Thường = r hoặc 2 ×r
+lora_dropout Dropout để tránh overfitting 0.05 – 0.1
+target_modules Modules nào được áp dụng LoRA q_proj, v_proj (tối thiểu) hoặc all -linear
+bias Có train bias không "none" (mặc định), rất ít khi cần
+Ghi nhớ về alpha
+Scaling thực tế là α/r — nếu tăng r mà giữ α cố định, hiệu ứng của LoRA sẽ nhỏ đi. Best practice: đặt α = r hoặc α = 2r để scali ng ổn định.
+
+--- Slide 18 ---
+P H Ầ N  2  ·  L O R A
+Chọn rank r như thế nào?
+FI NE -TU NI NG L L M · LoRA  & QL oRA 18
+r = 8
+Task đơn giản: format output, chỉnh giọng 
+văn nhẹ.
+Dataset nhỏ (< 1000 examples).
+VRAM và thời gian train hạn chế.
+r = 16
+Balanced — phổ biến nhất trong practice.
+Dataset trung bình (1k –10k).
+Điểm khởi đầu tốt cho hầu hết task.
+r = 32 – 64
+Task phức tạp: học domain mới, học code 
+generation, học multi -lingual.
+Dataset lớn (> 10k).
+Cần VRAM và compute nhiều hơn.
+
+--- Slide 19 ---
+P H Ầ N  2  ·  L O R A
+Cài đặt LoRA với thư viện PEFT
+FI NE -TU NI NG L L M · LoRA  & QL oRA 19
+from peft import LoraConfig
+lora_config = LoraConfig(
+    r=16,
+    lora_alpha=32,               # α/r = 2 → scaling = 2
+    target_modules=[
+        "q_proj", "k_proj",     # Attention Q, K
+        "v_proj", "o_proj",     # Attention V, Output
+        "gate_proj", "up_proj", # FFN gate & up
+        "down_proj",            # FFN down
+    ],
+    lora_dropout=0.05,
+    bias="none",
+    task_type="CAUSAL_LM",
+)
+target_modules đầy đủ
+Áp dụng LoRA cho cả Attention (Q, K, V, O) 
+và FFN (gate, up, down) — chất lượng tốt 
+nhất.
+target_modules tối thiểu
+Chỉ áp dụng cho q_proj và v_proj — nhanh, 
+ít VRAM, phù hợp task đơn giản.
+
+--- Slide 20 ---
+03
+QLoRA
+Quantized LoRA — Fine-tune LLM trên GPU consumer
+FI NE -TU NI NG L L M · LoRA  & QL oRA 20
+
+--- Slide 21 ---
+P H Ầ N  3  ·  T Ổ N G  Q U A N
+QLoRA: LoRA + 4-bit Quantization
+FI NE -TU NI NG L L M · LoRA  & QL oRA 21
+QLoRA (Dettmers et al., 2023) kết hợp 4 -bit quantization của base model với LoRA adapters ở BF16 — cho phép fine -tune model 65B trên một GPU 48GB.
+1
+Load 4-bit NF4
+Base model được quantize xuống 4 -bit NF4 
+khi load — giảm VRAM 4 × so với FP16. →
+2
+Thêm LoRA BF16
+LoRA adapters (A, B) được giữ ở BF16 để 
+đảm bảo độ chính xác khi train. →
+3
+Train chỉ LoRA
+Base model frozen (4 -bit), chỉ train LoRA — 
+gradient chỉ chảy qua A và B.
+Kết quả
+Fine-tune model 8B trên RTX 3090/4090 24GB. Model 65B trên A100 48GB. Mở cánh cửa fine -tune LLM cho cá nhân và team nhỏ.
+
+--- Slide 22 ---
+P H Ầ N  3  ·  M E M O R Y
+QLoRA tiết kiệm memory bao nhiêu?
+FI NE -TU NI NG L L M · LoRA  & QL oRA 22
+56
+12
+5
+0 10 20 30 40 50 60
+Full FT
+LoRA
+QLoRA
+VRAM required — Llama 3 8B fine-tuning
+Full FT → LoRA
+56 GB → 12 GB (giảm ~4.7 ×). Vì optimizer state chỉ cho LoRA 
+params (~1% model), giảm mạnh nhất ở đây.
+LoRA → QLoRA
+12 GB → 5 GB (giảm thêm 2.4 ×). Base model từ FP16 (16 GB) 
+xuống 4-bit NF4 (4 GB) — tiết kiệm chủ yếu ở phần weights.
+
+--- Slide 23 ---
+P H Ầ N  3  ·  C O D E
+Cài đặt QLoRA với BitsAndBytes
+FI NE -TU NI NG L L M · LoRA  & QL oRA 23
+from transformers import BitsAndBytesConfig
+import torch
+bnb_config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_compute_dtype=torch.bfloat16,
+    bnb_4bit_use_double_quant=True,
+)
+model = AutoModelForCausalLM.from_pretrained(
+    MODEL_ID,
+    quantization_config=bnb_config,
+    device_map="auto",
+)
+nf4 quant type
+NormalFloat 4 -bit — phân bố phù hợp với 
+weight distribution của LLM (gần Gaussian), 
+tốt hơn INT4 thường.
+double quant
+Quantize thêm các quantization constants 
+— tiết kiệm ~0.5 GB nữa với chi phí chất 
+lượng không đáng kể.
+
+--- Slide 24 ---
+04
+Thực hành với TRL
+Fine-tune Llama 3.2 3B với SFTTrainer
+FI NE -TU NI NG L L M · LoRA  & QL oRA 24
+
+--- Slide 25 ---
+P H Ầ N  4  ·  D A T A
+Chuẩn bị Data: Alpaca Format
+FI NE -TU NI NG L L M · LoRA  & QL oRA 25
+Alpaca format là chuẩn phổ biến cho instruction tuning — mỗi example gồm 3 trường: instruction, input (tuỳ chọn), output.
+# Mỗi example có 3 trường
+{
+    "instruction": "Dịch câu sau sang tiếng Anh.",
+    "input": "Hôm nay trời đẹp quá.",
+    "output": "The weather is so beautiful today."
+}
+# Ví dụ không có input
+{
+    "instruction": "Viết bài thơ về mùa thu.",
+    "input": "",
+    "output": "Lá vàng rơi rơi..."
+}
+instruction
+Yêu cầu / nhiệm vụ cần model làm.
+input + output
+Input là dữ liệu bổ sung (có thể trống). 
+Output là câu trả lời mẫu để model học.
+
+--- Slide 26 ---
+P H Ầ N  4  ·  D A T A
+Format Prompt Template
+FI NE -TU NI NG L L M · LoRA  & QL oRA 26
+from datasets import load_dataset
+dataset = load_dataset(
+    "5CD-AI/Vietnamese-alpaca-gpt4-gg-translated", split="train")
+def format_prompt(example):
+    if example["input"]:
+        return f"""### Instruction:
+{example["instruction"]}
+### Input:
+{example["input"]}
+### Response:
+{example["output"]}"""
+    # ... trường hợp không có input
+dataset = dataset.map(lambda x: {"text": format_prompt(x)})
+
+--- Slide 27 ---
+P H Ầ N  4  ·  C O D E
+Load Model & Tokenizer
+FI NE -TU NI NG L L M · LoRA  & QL oRA 27
+import torch
+from transformers import (AutoModelForCausalLM, AutoTokenizer,
+                          BitsAndBytesConfig)
+MODEL_ID = "meta-llama/Llama-3.2-3B-Instruct"
+# 1. Tokenizer
+tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+tokenizer.pad_token = tokenizer.eos_token
+tokenizer.padding_side = "right"
+# 2. Load model với 4-bit quantization (QLoRA)
+bnb_config = BitsAndBytesConfig(load_in_4bit=True, ...)
+model = AutoModelForCausalLM.from_pretrained(
+    MODEL_ID, quantization_config=bnb_config, device_map="auto")
+model.config.use_cache = False  # Cần tắt khi train
+
+--- Slide 28 ---
+P H Ầ N  4  ·  C O N F I G
+SFTConfig: Training Hyperparameters
+FI NE -TU NI NG L L M · LoRA  & QL oRA 28
+from trl import SFTConfig
+sft_config = SFTConfig(
+    output_dir=OUTPUT_DIR,
+    num_train_epochs=3,
+    per_device_train_batch_size=2,
+    gradient_accumulation_steps=4,  # eff. batch = 8
+    learning_rate=2e-4,
+    bf16=True,
+    max_grad_norm=0.3,
+    warmup_ratio=0.03,
+    lr_scheduler_type="cosine",
+    logging_steps=10,
+    save_strategy="epoch",
+    max_seq_length=1024,
+    packing=True,      # Gộp examples vào cùng sequence
+)
+lr = 2e-4
+Điểm khởi đầu tốt cho LoRA. Full FT thường 
+dùng nhỏ hơn (1e -5) vì train nhiều params 
+hơn.
+packing=True
+Đóng gói nhiều short examples vào 1 
+sequence dài — tận dụng GPU tốt hơn, 
+giảm padding waste.
+
+--- Slide 29 ---
+P H Ầ N  4  ·  T R A I N E R
+Chạy SFTTrainer
+FI NE -TU NI NG L L M · LoRA  & QL oRA 29
+from trl import SFTTrainer
+from peft import LoraConfig
+peft_config = LoraConfig(
+    r=16, lora_alpha=32,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                    "gate_proj", "up_proj", "down_proj"],
+    lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
+)
+trainer = SFTTrainer(
+    model=model,
+    args=sft_config,
+    train_dataset=dataset,
+    peft_config=peft_config,
+    tokenizer=tokenizer,
+)
+trainer.train()
+trainer.save_model()  # Chỉ save adapter, không phải full model
+
+--- Slide 30 ---
+P H Ầ N  4  ·  T Ổ N G  K Ế T
+Pipeline Fine-tuning End-to-End
+FI NE -TU NI NG L L M · LoRA  & QL oRA 30
+1
+1. Data prep
+Load dataset, format 
+Alpaca template, 
+tokenize.
+→
+2
+2. Load model 4 -bit
+BitsAndBytesConfig + 
+AutoModelForCausalL
+M.
+→
+3
+3. LoRA config
+r=16, alpha=32, 
+target_modules đầy 
+đủ.
+→
+4
+4. Train
+SFTTrainer với 
+SFTConfig — 3 epochs. →
+5
+5. Save adapter
+trainer.save_model() 
+— chỉ LoRA weights.
+Ghi chú quan trọng
+Sau bước 5 chỉ có LoRA adapter (~200 MB), CHƯA có model hoàn chỉnh để deploy. Phần 5 sẽ merge adapter vào base model để có mộ t model duy 
+nhất tự chạy được.
+
+--- Slide 31 ---
+05
+Merge & Deploy
+Gộp LoRA adapter vào base model và push lên HF Hub
+FI NE -TU NI NG L L M · LoRA  & QL oRA 31
+
+--- Slide 32 ---
+P H Ầ N  5  ·  M E R G E
+Vì sao cần Merge Adapter?
+FI NE -TU NI NG L L M · LoRA  & QL oRA 32
+Trước khi merge
+Deploy cần cả base model + adapter riêng biệt.
+Cần thư viện PEFT tại runtime để load và ghép.
+Inference chậm hơn một chút vì phải tính W·x + B·A·x·(α/r).
+Phù hợp giai đoạn thử nghiệm, swap giữa nhiều adapter trên cùng 
+base.
+Sau khi merge
+Một model duy nhất — W_new = W + B·A·(α/r).
+Không cần PEFT library — deploy như model bình thường.
+Inference nhanh hơn — chỉ 1 phép nhân W_new·x.
+Phù hợp production, push lên HF Hub, dùng với Ollama/vLLM.
+
+--- Slide 33 ---
+P H Ầ N  5  ·  M E R G E
+Merge Adapter vào Base Model
+FI NE -TU NI NG L L M · LoRA  & QL oRA 33
+from peft import PeftModel
+from transformers import AutoModelForCausalLM, AutoTokenizer
+import torch
+# 1. Load base model ở full precision (không quantize)
+base_model = AutoModelForCausalLM.from_pretrained(
+    "meta-llama/Llama-3.2-3B-Instruct",
+    torch_dtype=torch.float16,
+    device_map="auto",
+)
+# 2. Load LoRA adapter đã train
+model = PeftModel.from_pretrained(base_model, "./llama-3.2-3b-alpaca-vi")
+# 3. Merge và unload PEFT wrapper
+model = model.merge_and_unload()  # ← Gộp vào base weights
+print("Merged. Model sẵn sàng để deploy.")
+
+--- Slide 34 ---
+P H Ầ N  5  ·  D E P L O Y
+Push Model lên Hugging Face Hub
+FI NE -TU NI NG L L M · LoRA  & QL oRA 34
+from huggingface_hub import login
+# 1. Đăng nhập HF Hub
+login(token="hf_...")
+repo_id = "your-username/llama-3.2-3b-vietnamese-assistant"
+# 2. Push model đã merge
+model.push_to_hub(repo_id, use_auth_token=True)
+tokenizer.push_to_hub(repo_id, use_auth_token=True)
+print(f"Model available at:")
+print(f"https://huggingface.co/{repo_id}")
+# 3. Bất kỳ ai cũng có thể load model của bạn
+# model = AutoModelForCausalLM.from_pretrained(repo_id)
+
+--- Slide 35 ---
+P H Ầ N  5  ·  D E P L O Y
+Model Card & Metadata
+FI NE -TU NI NG L L M · LoRA  & QL oRA 35
+Model card mô tả base model, dataset, hyperparameters, và cách dùng — giúp cộng đồng hiểu và tái sử dụng model của bạn.
+from trl import ModelCard
+card = ModelCard.from_template(
+    card_data={
+        "base_model":
+            "meta-llama/Llama-3.2-3B-Instruct",
+        "datasets": [
+            "5CD-AI/Vietnamese-alpaca-gpt4-gg-translated"],
+        "tags": ["llama", "vietnamese",
+                 "qlora", "peft"],
+    }
+)
+card.push_to_hub(repo_id)
+Thông tin nên có
+Base model & version.
+Dataset dùng để train.
+LoRA config (r, alpha, target).
+Training hyperparameters.
+Use case & limitations.
+Example prompts.
+
+--- Slide 36 ---
+P H Ầ N  5  ·  T Ổ N G  K Ế T
+Pitfalls phổ biến khi Fine-tune
+FI NE -TU NI NG L L M · LoRA  & QL oRA 36
+Catastrophic Forgetting
+Train quá nhiều epoch → model quên kiến 
+thức gốc từ pre-training.
+Giải pháp: giảm r, giảm số epoch, dùng 
+learning rate nhỏ hơn.
+Data Quality > Quantity
+500 examples chất lượng cao tốt hơn 5000 
+examples kém.
+Data nhiễu (typo, format lộn xộn, output 
+sai) sẽ được model học lại và tái tạo.
+Learning Rate quá cao
+2e-4 là điểm khởi đầu tốt cho LoRA.
+LR quá cao (5e -4+) sẽ phá vỡ model — loss 
+tăng vọt, output vô nghĩa. Luôn theo dõi 
+loss curve trong vài chục step đầu.
+
+--- Slide 37 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+FI NE -TU NI NG L L M · LoRA  & QL oRA 37
+Khái niệm Key Points
+Decision Framework Thử Prompt → RAG → Fine -tune theo thứ tự chi phí tăng dần
+LoRA Thêm 2 ma trận nhỏ (A, B) cho mỗi weight; chỉ train A và B
+QLoRA LoRA + 4-bit quantization → train 8B model trên GPU 24GB
+r (rank) Cao hơn = nhiều params hơn = chất lượng cao hơn = chậm hơn
+lora_alpha Thường = r hoặc 2 ×r; ảnh hưởng đến tốc độ học hiệu quả
+Merge merge_and_unload() → single model không cần PEFT khi inference
+Thông điệp cốt lõi
+Fine-tuning không phải là công cụ đầu tiên nên với tới — nhưng khi đúng use case, LoRA/QLoRA giúp bạn train được LLM chất lượng cao với chi phí 
+một cái GPU consumer .
+
+--- Slide 38 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Decision Framework, LoRA, QLoRA, hay pipeline TRL đều hoan nghênh.
+FI NE -TU NI NG L L M · LoRA  & QL oRA 38
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  D E C I S I O N  &  L O R A
+Câu hỏi phỏng vấn — Framework & LoRA
+FI NE -TU NI NG L L M · LoRA  & QL oRA 39
+Q1 Sếp yêu cầu fine -tune model cho chatbot nội bộ. Bạn sẽ hỏi những câu gì trước khi bắt đầu? Khi nào bạn sẽ đề xuất dùng RAG thay vì fine-
+tune?
+Q2 Giải thích low -rank hypothesis của LoRA. Vì sao update ΔW có rank thấp lại đủ cho fine -tuning?
+Q3 Trong công thức Output = W·x + (B·A)·x·(α/r), vì sao khởi tạo B = 0 mà A ngẫu nhiên? Điều gì xảy ra nếu cả hai đều ngẫu nhiên ?
+Q4 So sánh việc chọn r = 8 vs r = 64. Trong tình huống nào bạn sẽ chọn r cao?
+Q5 target_modules gồm những gì? Vì sao thường áp dụng LoRA cho cả Attention lẫn FFN chứ không chỉ Q, V?
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  Q L O R A  &  P R A C T I C E
+Câu hỏi phỏng vấn — QLoRA & Thực hành
+FI NE -TU NI NG L L M · LoRA  & QL oRA 40
+Q1 QLoRA khác LoRA ở điểm nào? Vì sao QLoRA cho phép fine -tune model 8B trên GPU 24GB mà LoRA thuần thì không?
+Q2 Giải thích ý nghĩa của bnb_4bit_quant_type="nf4" và bnb_4bit_use_double_quant=True.
+Q3 Vì sao effective batch size = per_device_batch_size × gradient_accumulation_steps? Đánh đổi gì khi tăng gradient_accumulation_steps?
+Q4 packing=True trong SFTConfig làm gì? Khi nào bạn không nên bật nó?
+Q5 Sau khi train xong bạn có LoRA adapter ~200 MB. Cần làm gì để deploy được model này lên production?
+
+--- Slide 41 ---
+M O C K  I N T E R V I E W  ·  D E B U G  &  D E P L O Y
+Câu hỏi phỏng vấn — Pitfalls & Deploy
+FI NE -TU NI NG L L M · LoRA  & QL oRA 41
+Q1 Sau 3 epoch, loss của bạn tăng vọt từ 1.2 lên 5.6. Nguyên nhân có thể là gì? Bạn kiểm tra và fix như thế nào?
+Q2 Model sau fine -tune trả lời rất tốt các câu trong dataset train nhưng tệ ở câu mới. Đây là hiện tượng gì và cách xử lý?
+Q3 Catastrophic forgetting là gì? Có 3 cách nào để giảm nguy cơ?
+Q4 Bạn merge adapter xong nhưng model to gấp đôi so với khi train (16 GB thay vì 5 GB). Điều này đúng hay sai? Giải thích.
+Q5 Team của bạn muốn deploy model đã fine -tune trên nhiều edge device. Bạn nên chọn merge rồi quantize, hay giữ adapter và quantize  base? 
+Vì sao?

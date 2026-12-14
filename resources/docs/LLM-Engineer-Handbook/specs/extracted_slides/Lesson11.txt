@@ -1,0 +1,658 @@
+--- Slide 1 ---
+M O D U L E  I I  ·  A I  A G E N T
+Agent Memory &
+Context Engineering
+Memory types, management strategies, context compression, context rot, và hands-on multi-turn 
+agent.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I  · A GE NT  MEMORY 02
+01 Phân loại Memory Types
+Short-term, Long-term (Episodic, Semantic, 
+Procedural) — loại nào lưu gì ở đâu.
+02 Quản lý Context khi phình to
+Sliding window, summarization, vector memory —
+chọn chiến lược theo use case.
+03 Nén Context thông minh
+Nén tool output, structured over raw — giảm token 
+mà không mất thông tin quan trọng.
+04 Hiểu và chống Context Rot
+Chất lượng suy giảm ngay khi chưa tràn window —
+nguyên tắc 40 –60% và phòng thủ.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I  · A GE NT  MEMORY 03
+PH Ầ N  1 Memory Types Short-term, Long-term, Episodic, Semantic, Procedural
+PH Ầ N  2 Management Strategies Sliding window, summarization, vector memory, hybrid
+PH Ầ N  3 Context Compression Nén tool output, structured data, đừng nén quá sớm
+PH Ầ N  4 Context Rot Lost-in-the-middle, attention dilution, agent drift, nguyên tắc 40 –60%
+PH Ầ N  5 Hands-on Multi-turn agent + vector memory + checkpointer
+
+--- Slide 4 ---
+01
+Memory Types
+Short-term, Long-term, Episodic, Semantic, Procedural
+MODUL E I I  · A GE NT  MEMORY 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  T Ổ N G  Q U A N
+5 Loại Memory của Agent
+MODUL E I I  · A GE NT  MEMORY 05
+Loại Định nghĩa Ví dụ Lưu ở đâu
+Short-term Session/task hiện tại Chat history trong 1 conversation state.messages
+Episodic Sự kiện cụ thể đã xảy ra "Lần trước tool X bị timeout" Log + vector store
+Semantic Kiến thức, sự thật chung "User ở Hà Nội" Vector store / DB
+Procedural Cách thực hiện task "Khi hỏi hoá đơn, check thanh toán trước" System prompt/Skills
+Short-term lưu trong graph state. Long -term (Episodic, Semantic, Procedural) cần external store
+Đọc từ DB/vector store vào đầu session, ghi lại sau khi session kết thúc. Không nhồi tất cả vào state.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  E P I S O D I C  V S  S E M A N T I C
+Phân biệt Episodic vs Semantic — dễ nhầm
+MODUL E I I  · A GE NT  MEMORY 06
+Episodic: "chuyện gì đã xảy ra"
+Gắn với thời điểm cụ thể.
+"Hôm qua user phàn nàn giao hàng chậm."
+"Lần trước gọi API X bị timeout 3 lần."
+"Session trước user chốt chọn gói Premium."
+Semantic: "sự thật là gì"
+Không gắn thời điểm — kiến thức chung.
+"User ở Hà Nội."
+"Công ty TNHH tối đa 50 thành viên."
+"User thích nhận báo cáo dạng bullet point."
+Ánh xạ vào LangGraph State
+Short-term: messages: Annotated[list, add_messages] — tự tích luỹ mỗi lượt.
+Long-term/Semantic: user_profile: dict — nạp từ DB vào đầu session.
+Episodic: task_history: list — log các task đã xong trong session.
+Long-term KHÔNG lưu trong state — đọc từ external store, chỉ inject phần liên quan.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  S T A T E
+Ánh xạ Memory vào AgentState
+MODUL E I I  · A GE NT  MEMORY 07
+class AgentState(TypedDict):
+messages: Annotated[
+list, add_messages]  # Short -term
+user_profile: dict     # Semantic
+task_history: list      # Episodic
+# Procedural memory = system prompt
+# → không cần field trong state
+# → đã nằm trong prompt assembly
+add_messages
+Append, không ghi đè — giữ toàn bộ lịch sử.
+user_profile
+Nạp từ DB khi bắt đầu session — không 
+fetch mỗi lượt.
+Procedural memory → System Prompt
+Cách agent xử lý task cụ thể ("khi user hỏi hoá đơn, check thanh toán trước") nằm trong system prompt hoặc few -shot examples — không cần lưu 
+trong state.
+
+--- Slide 8 ---
+02
+Management Strategies
+Sliding window, summarization, vector memory, hybrid
+MODUL E I I  · A GE NT  MEMORY 08
+
+--- Slide 9 ---
+P H Ầ N  2  ·  V Ấ N  Đ Ề
+Vấn đề: messages phình to theo thời gian
+MODUL E I I  · A GE NT  MEMORY 09
+– Mỗi lượt hội thoại: +2 messages (user + assistant). Mỗi tool call: +2 
+messages (call + result).
+– Agent chạy 50 lượt × 2 tool calls/lượt = ~300 messages. Tool results dài 
+→ hàng nghìn tokens.
+– Vượt context window → crash. Gần đầy → chậm, đắt, kém chính xác 
+(lost-in-the-middle).
+– Cần chiến lược: cắt gì, giữ gì, nén gì?
+3 chiến lược
+Sliding Window
+Đơn giản, rẻ, mất thông tin hoàn toàn.
+Summarization
+Nén giữ ý chính, tốn 1 LLM call.
+Vector Memory
+Lưu tất cả, retrieve theo ngữ cảnh.
+Production: kết hợp cả 3 (Hybrid).
+
+--- Slide 10 ---
+P H Ầ N  2  ·  S L I D I N G  W I N D O W
+Sliding Window: Giữ N message gần nhất
+MODUL E I I  · A GE NT  MEMORY 10
+def trim_messages(messages, max_msgs=20):
+if len(messages) <= max_msgs:
+return messages
+# Luôn giữ system message + N gần nhất
+system = [m for m in messages
+if m.get("role") == "system"]
+recent = messages[-max_msgs:]
+return system + recent
+Phù hợp
+Chatbot casual, thông tin cũ không còn liên 
+quan sau vài lượt.
+Nhược điểm
+Mất HOÀN TOÀN thông tin bị cắt — user hỏi 
+lại điều nói ở đầu hội thoại dài → agent 
+"quên" thật sự.
+Cost: thấp nhất
+Không cần LLM call, chỉ cắt list. Nhưng mất thông tin là trade -off lớn — chỉ dùng khi chấp nhận được.
+
+--- Slide 11 ---
+P H Ầ N  2  ·  S U M M A R I Z A T I O N
+Summarization: Nén phần cũ giữ ý chính
+MODUL E I I  · A GE NT  MEMORY 11
+def summarize_old(messages, keep_recent=6):
+if len(messages) <= keep_recent + 1:
+return messages
+old = messages[:-keep_recent]
+recent = messages[-keep_recent:]
+prompt = ("Tóm tắt hội thoại sau thành "
+"3-5 câu, giữ tên, số liệu, "
+"quyết định đã chốt:\n\n"
++ format_messages(old))
+summary = llm.invoke(prompt).content
+return [{"role": "system",
+"content":
+f"[Tóm tắt trước]: {summary}"}]
++ recent
+Ghi nhớ
+Trigger khi len(messages) > threshold (vd 20), không chạy mỗi lượt — tốn 1 LLM call mỗi lần trigger .
+
+--- Slide 12 ---
+P H Ầ N  2  ·  V E C T O R  M E M O R Y
+Vector Memory: RAG cho Memory
+MODUL E I I  · A GE NT  MEMORY 12
+Lưu toàn bộ lịch sử vào vector store, retrieve phần liên quan khi cần — giống RAG nhưng cho memory thay vì tài liệu.
+def store_memory(text, metadata):
+memory_store.add_texts(
+[text], metadatas=[metadata])
+def recall(user_id, query, k=3):
+results = memory_store.similarity_search(
+query, k=k,
+filter={"user_id": user_id})
+return [d.page_content for d in results]
+# Lưu sau mỗi sự kiện quan trọng
+store_memory(
+"User Minh dị ứng hải sản.",
+{"user_id":"minh","type":"semantic"})
+Phù hợp
+Long-term memory xuyên session. Lượng 
+lớn, chỉ cần phần liên quan.
+Trade-off
+Cần retrieve đúng — nếu similarity search 
+miss → agent "quên" dù đã lưu.
+
+--- Slide 13 ---
+P H Ầ N  2  ·  S O  S Á N H
+So sánh 4 chiến lược
+MODUL E I I  · A GE NT  MEMORY 13
+Chiến lược Chi phí Mất thông tin? Phù hợp
+Sliding window Thấp (không LLM) Có, hoàn toàn Session ngắn, casual
+Summarization Trung bình (1 LLM call) Một phần (nén) Session dài, cần giữ ngữ cảnh
+Vector memory Trung bình (embedding) Không, nhưng cần retrieve đúng Long-term, nhiều session
+Hybrid Cao nhất Thấp nhất Production agent phức tạp
+Hybrid: production pattern
+Sliding window cho short -term (rẻ). Summarization khi window đầy (giữ ý chính). Vector memory cho long -term (xuyên session). Kết hợp cả 3 cho 
+agent chạy dài trong production.
+
+--- Slide 14 ---
+03
+Context Compression
+Nén tool output, structured data, đừng nén quá sớm
+MODUL E I I  · A GE NT  MEMORY 14
+
+--- Slide 15 ---
+P H Ầ N  3  ·  V Ấ N  Đ Ề
+Tool Output: Nguồn "phình" context lớn nhất
+MODUL E I I  · A GE NT  MEMORY 15
+Hội thoại phình chậm (2 msg/lượt). Tool results phình NHANH — search trả 5000 từ nhưng chỉ 2 câu liên quan.
+def compress_tool_result(
+raw, query, max_tokens=300):
+if len(raw) < max_tokens * 4:
+return raw  # Đủ ngắn, không cần nén
+prompt = ("Trích xuất thông tin liên quan"
+f" đến câu hỏi. Giữ số liệu,"
+f" tên riêng chính xác.\n\n"
+f"Câu hỏi: {query}\n"
+f"Kết quả thô: {raw[:4000]}")
+return llm.invoke(prompt).content
+Chi phí
+1 LLM call per tool result. Chỉ nén khi raw 
+result > threshold.
+Giữ gì, bỏ gì?
+Giữ: số liệu, tên riêng, facts.
+Bỏ: HTML tags, boilerplate, metadata không 
+cần thiết.
+
+--- Slide 16 ---
+P H Ầ N  3  ·  S T R U C T U R E D
+Structured over Raw: Giảm token từ gốc
+MODUL E I I  · A GE NT  MEMORY 16
+@tool
+def search_product(query: str) -> dict:
+"""Tìm sản phẩm — trả về CHỈ
+các trường cần thiết."""
+raw = call_search_api(query)
+return {
+"name": raw["title"],
+"price": raw["price"],
+"in_stock": raw["stock"] > 0}
+Không nén — mà thiết kế tool trả ít 
+hơn
+Rẻ hơn nén bằng LLM vì không cần extra 
+call.
+Raw HTML → JSON
+Trả nguyên trang HTML = hàng nghìn tokens 
+thừa. Trả JSON 3 fields = vài chục tokens.
+Đừng nén quá sớm
+Nén mất thông tin không thể phục hồi. Chỉ nén khi thực sự cần (gần chạm giới hạn) hoặc biết chắc phần bị cắt không quan trọng . Nén quá tay → 
+agent "quên" chi tiết quan trọng.
+
+--- Slide 17 ---
+04
+Context Rot
+"Kẻ giết agent thầm lặng" — chất lượng giảm dù chưa tràn
+MODUL E I I  · A GE NT  MEMORY 17
+
+--- Slide 18 ---
+P H Ầ N  4  ·  K H Á I  N I Ệ M
+Context Rot vs Context Overflow
+MODUL E I I  · A GE NT  MEMORY 18
+Context Overflow Context Rot
+Là gì Vượt giới hạn window Chất lượng giảm dù còn trong giới hạn
+Khi nào Ở 100% dung lượng Bắt đầu từ ~25 –40% dung lượng
+Biểu hiện Lỗi / crash Suy giảm chất lượng khó nhận ra
+Nhìn thấy? Ngay lập tức Thường vô hình đến khi gây lỗi
+Cách xử lý Compaction (cắt/tóm tắt) Context engineering (cấu trúc)
+Model có window 200K vẫn bị rot ở 50K
+Nghiên cứu Chroma (2025): test 18 model frontier — MỌI model bị context rot ở mọi mức input. Window cho biết "bao nhiêu token vừ a", không 
+cho biết "model dùng hiệu quả được bao nhiêu".
+
+--- Slide 19 ---
+P H Ầ N  4  ·  3  C Ơ  C H Ế
+Ba cơ chế gây Context Rot
+MODUL E I I  · A GE NT  MEMORY 19
+Lost-in-the-middle
+Model chú ý tốt phần ĐẦU và CUỐI context, 
+kém phần GIỮA.
+Thông tin quan trọng nằm giữa hội thoại dài 
+gần như "vô hình".
+Đây là lý do re-inject instructions ở cuối 
+context hiệu quả.
+Attention Dilution
+Attention là bậc hai: càng nhiều token, 
+"spotlight" càng loãng.
+Ở 5K token: chùm sáng tập trung.
+Ở 100K token: ánh sáng tản ra 20 × diện tích.
+Distractor Interference
+Nội dung tương tự ngữ nghĩa nhưng 
+KHÔNG liên quan chủ động đánh lạc 
+hướng reasoning.
+Nhiễu "giống signal" tệ hơn nhiễu ngẫu 
+nhiên — model lẫn lộn signal và noise.
+
+--- Slide 20 ---
+P H Ầ N  4  ·  A G E N T  D R I F T
+Instruction Fade-Out & Agent Drift
+MODUL E I I  · A GE NT  MEMORY 20
+Khi hội thoại dài, model dần quên system prompt ban đầu — tool logs đẩy instructions ra rìa vùng chú ý.
+Goal Drift
+Agent đi lệch mục tiêu gốc.
+"Fix bug login" → refactor auth module → 
+redesign toàn bộ kiến trúc.
+Bắt đầu đúng, kết thúc sai.
+Reasoning Drift
+Chuỗi suy luận kém mạch lạc dần.
+Xây kết luận trên kết luận sai ở bước trước 
+→ sai chồng sai.
+Context Drift
+Tool errors, tracebacks dài, reasoning lỗi 
+thời chồng chất.
+Noise lấn át signal.
+Cả 3 cơ chế cộng hưởng
+Context rot là SIÊU TUYẾN TÍNH: gấp đôi context gây suy giảm nhiều hơn gấp đôi. Giải pháp: compact sớm + re -inject instructions + sub-agent 
+isolation.
+
+--- Slide 21 ---
+P H Ầ N  4  ·  N G U Y Ê N  T Ắ C
+Nguyên tắc 40–60%: Compact chủ động
+MODUL E I I  · A GE NT  MEMORY 21
+# Compact chủ động, ĐỪNG đợi đến đầy
+if context_usage > 0.40:
+consider_compaction()   # Cân nhắc nén
+if context_usage > 0.60:
+definitely_compact()    # Chắc chắn nén
+if context_usage > 0.85:
+emergency_compact()     # Khẩn cấp
+Quyết liệt hơn chuẩn ngành
+Đa số agent nén ở 80 –95%. Nguyên tắc 40 –
+60% giảm đáng kể context rot.
+Nguồn
+HumanLayer research (2025), Anthropic 
+Claude Code internal practices.
+Context Engineering > Prompt Engineering
+Prompt engineering tập trung vào NỘI DUNG system prompt (Bài 1). Context engineering tập trung vào TOÀN BỘ TOKEN trong window và DUY TRÌ 
+CHẤT LƯỢNG theo thời gian. Với agent chạy dài, đây mới là kỹ năng quyết định.
+
+--- Slide 22 ---
+P H Ầ N  4  ·  P H Ò N G  T H Ủ
+6 Cách phòng thủ Context Rot
+MODUL E I I  · A GE NT  MEMORY 22
+Phòng thủ Cách làm
+Compact sớm & chủ động Nguyên tắc 40 –60%, đừng đợi window đầy
+Re-inject instructions ở cuối Chèn lại chỉ dẫn quan trọng ở CUỐI context (vị trí attention cao nhất)
+Sub-agent cho việc "nhiễu" Search/exploration giao cho sub -agent có context sạch riêng
+Strip nội dung phục hồi được File content → "[đã đọc file X, đọc lại nếu cần]"
+Structured sections Header rõ ràng: ## MỤC TIÊU, ## QUYẾT ĐỊNH, ## KHÔNG LÀM
+Task anchoring Chèn định kỳ mục tiêu gốc + phạm vi in/out of scope
+Re-inject ở cuối context là cách hiệu quả nhất
+Lost-in-the-middle → chỉ dẫn ở đầu prompt mất dần. Đặt lại ở cuối = attention cao nhất. Đây là lý do Claude Code re -inject CLAUDE.md sau mỗi lần 
+compaction.
+
+--- Slide 23 ---
+05
+Hands-on
+Multi-turn Agent + Vector Memory + Checkpointer
+MODUL E I I  · A GE NT  MEMORY 23
+
+--- Slide 24 ---
+P H Ầ N  5  ·  A R C H I T E C T U R E
+Hands-on: Architecture
+MODUL E I I  · A GE NT  MEMORY 24
+1
+recall_node
+Retrieve long-term memory 
+liên quan từ Chroma. →
+2
+agent_node
+LLM trả lời với sliding window 
+(15 msgs gần nhất). →
+3
+extract_and_store
+Trích xuất sự thật đáng nhớ → 
+lưu vào vector store. →
+4
+END
+Checkpointer giữ state cho 
+lượt tiếp theo.
+Kết hợp 3 loại memory
+Short-term: state.messages (add_messages) — trong 1 session.
+Long-term/Semantic: Chroma vector store — xuyên session, filter theo user_id.
+Checkpointer (MemorySaver): resume conversation state — thread_id per session.
+
+--- Slide 25 ---
+P H Ầ N  5  ·  C O D E
+Hands-on: recall_node + agent_node
+MODUL E I I  · A GE NT  MEMORY 25
+def recall_node(state) -> dict:
+last = state["messages"][-1].content
+memories = recall(state["user_id"], last)
+if memories:
+ctx = "Đã biết về user:\n"
++ "\n".join(f"- {m}" for m in memories)
+return {"messages":[
+{"role":"system","content":ctx}]}
+return {}
+def agent_node(state) -> dict:
+# Sliding window: 15 msgs gần nhất
+trimmed = state["messages"][ -15:]
+response = llm.invoke(trimmed)
+return {"messages": [response]}
+
+--- Slide 26 ---
+P H Ầ N  5  ·  C O D E
+Hands-on: extract_and_store + Build Graph
+MODUL E I I  · A GE NT  MEMORY 26
+def extract_and_store(state) -> dict:
+exchange = state["messages"][-2:]
+prompt = ("Trích xuất 1 sự thật đáng nhớ"
+" về user. Nếu không có: NONE.\n\n"
++ format_messages(exchange))
+fact = llm.invoke(prompt).content
+if fact.strip() != "NONE":
+store_memory(state["user_id"], fact)
+return {}
+graph = StateGraph(AgentState)
+graph.add_node("recall", recall_node)
+graph.add_node("agent", agent_node)
+graph.add_node("store", extract_and_store)
+graph.add_edge(START, "recall")
+graph.add_edge("recall", "agent")
+graph.add_edge("agent", "store")
+graph.add_edge("store", END)
+
+--- Slide 27 ---
+P H Ầ N  5  ·  R U N
+Hands-on: Chạy qua nhiều Session
+MODUL E I I  · A GE NT  MEMORY 27
+app = graph.compile(
+checkpointer=MemorySaver())
+# Session 1: user chia sẻ thông tin
+cfg1 = {"configurable":{"thread_id":"s-1"}}
+app.invoke(
+{"messages":[{"role":"user",
+"content":
+"Tôi dị ứng hải sản, nhớ giúp."}],
+"user_id":"minh"}, cfg1)
+# Session 2 (thread mới): agent vẫn nhớ
+cfg2 = {"configurable":{"thread_id":"s-2"}}
+result = app.invoke(
+{"messages":[{"role":"user",
+"content":
+"Gợi ý món tối nay."}],
+"user_id":"minh"}, cfg2)
+# → Tránh gợi ý hải sản nhờ long-term
+
+--- Slide 28 ---
+P H Ầ N  2  ·  H Y B R I D
+Hybrid Memory: Production Workflow
+MODUL E I I  · A GE NT  MEMORY 28
+Mỗi message mới đi qua pipeline: add → check size → compact nếu cần → lưu long -term nếu quan trọng.
+1
+Thêm message
+Append vào state.messages 
+(add_messages). →
+2
+Kiểm tra size
+len > threshold? Nếu không → 
+tiếp tục hội thoại. →
+3
+Summarize cũ
+Nén phần cũ → giữ summary + 
+N gần nhất. →
+4
+Lưu long-term
+Lưu message quan trọng vào 
+vector memory.
+Production agent thường dùng pattern này
+Short-term (state.messages) + Sliding window trigger summarization khi > 20 messages + Vector memory cho cross -session facts. Ch eckpointer giữ 
+state giữa các lượt invoke.
+
+--- Slide 29 ---
+P H Ầ N  3  ·  T O K E N  C O U N T I N G
+Đếm Tokens: Biết context đang ở mức nào
+MODUL E I I  · A GE NT  MEMORY 29
+import tiktoken
+def count_tokens(messages, model="gpt -4o"):
+enc = tiktoken.encoding_for_model(model)
+total = 0
+for m in messages:
+content = m.get("content","")
+if isinstance(m, dict) else m.content
+total += len(enc.encode(str(content)))
+return total
+# Kiểm tra trước khi gọi LLM
+usage = count_tokens(state["messages"])
+ratio = usage / 128000  # GPT -4o window
+print(f"Context: {ratio:.0%}")
+Vì sao đếm?
+Không thể áp dụng nguyên tắc 40 –60% nếu 
+không biết đang ở mức nào.
+tiktoken
+Thư viện chính thức của OpenAI để đếm 
+tokens. Chính xác cho GPT models.
+
+--- Slide 30 ---
+P H Ầ N  4  ·  R E - I N J E C T I O N
+Re-inject Instructions: Pattern chi tiết
+MODUL E I I  · A GE NT  MEMORY 30
+CORE_RULES = """## QUAN TRỌNG - ĐỌC LẠI
+- Chỉ trả lời từ tài liệu được cung cấp
+- KHÔNG bịa thông tin không có trong source
+- Luôn trích dẫn nguồn khi trả lời"""
+def inject_rules_at_end(messages):
+"""Chèn lại rules ở CUỐI context
+— vị trí attention cao nhất."""
+return messages + [{"role": "system",
+"content": CORE_RULES}]
+Vì sao cuối chứ không phải đầu?
+Lost-in-the-middle: model chú ý tốt nhất phần ĐẦU và CUỐI. System prompt ở đầu bị "chìm" khi hội thoại dài. Chèn lại ở cuối = at tention cao nhất. 
+Claude Code làm đúng điều này.
+
+--- Slide 31 ---
+P H Ầ N  4  ·  S U B - A G E N T
+Sub-agent Isolation: Context sạch cho task "nhiễu"
+MODUL E I I  · A GE NT  MEMORY 31
+Vấn đề
+Search/exploration trả về nhiều noise: HTML, traceback, irrelevant 
+results.
+Nếu đổ hết vào context agent chính → distractor interference → 
+context rot.
+Giải pháp
+Giao search cho sub -agent có context sạch riêng. Agent chính chỉ nhận 
+kết quả tinh gọn.
+Anthropic: cải thiện 90.2% nhờ context isolation.
+def search_with_isolation(query):
+"""Sub-agent: context sạch, chỉ có query"""
+raw = web_search(query)  # Có thể rất dài
+# Nén ngay trong sub-agent context
+summary = compress(raw, query)
+return summary  # Chỉ trả tinh gọn
+# Agent chính chỉ thấy summary sạch
+# → không bị pollution bởi raw HTML
+
+--- Slide 32 ---
+P H Ầ N  5  ·  D E C I S I O N
+Thông tin nào đáng lưu Long-term?
+MODUL E I I  · A GE NT  MEMORY 32
+Loại Ví dụ Lưu? Vì sao
+Sở thích user "Thích bullet point" Semantic memory Ảnh hưởng mọi session sau
+Dị ứng / y tế "Dị ứng hải sản" Semantic memory An toàn, quan trọng
+Task đã hoàn thành "Đã tạo report Q3" Episodic memory Tránh làm lại
+Chit-chat "Hôm nay trời đẹp" Không Không giá trị lâu dài
+Lỗi tool "API X timeout lúc 14h" Episodic (có TTL) Debug, nhưng có hạn sử dụng
+Quy tắc
+Hỏi: "Nếu user quay lại sau 1 tuần, thông tin này còn hữu ích không?" Nếu có → lưu Semantic/Episodic. Nếu không → đừng lưu, c hỉ chiếm chỗ.
+
+--- Slide 33 ---
+P H Ầ N  5  ·  S O  S Á N H
+Checkpointer vs Vector Memory: Khác gì?
+MODUL E I I  · A GE NT  MEMORY 33
+Checkpointer (MemorySaver)
+Lưu TOÀN BỘ graph state tại thời điểm dừng.
+Mục đích: resume conversation (cùng thread_id).
+Không filter — load lại nguyên trạng.
+Ví dụ: user quay lại chat session cũ.
+Vector Memory (Chroma)
+Lưu FACTS rời rạc, retrieve theo semantic similarity.
+Mục đích: nhớ cross -session (khác thread_id).
+Filter theo user_id + similarity search.
+Ví dụ: session mới nhưng nhớ user dị ứng.
+Cần CẢ HAI
+Checkpointer = resume cùng conversation. Vector memory = nhớ xuyên conversation. Thiếu checkpointer → mất state khi reload. T hiếu vector 
+memory → mỗi session bắt đầu từ số 0.
+
+--- Slide 34 ---
+P H Ầ N  4  ·  B U D G E T
+Context Budget: Phân bổ token cho agent
+MODUL E I I  · A GE NT  MEMORY 34
+Thành phần % Window Ví dụ (128K)
+System prompt + rules 5–10% 6K–12K tokens
+Long-term memory (injected) 5–10% 6K–12K tokens
+Conversation history 40–50% 50K–65K tokens
+Tool results (current step) 10–20% 12K–25K tokens
+Safety buffer 20–30% 25K–38K tokens
+Safety buffer = phòng context rot
+Không dùng hết 100% window. Giữ 20 –30% buffer = giữ chất lượng output. Đây chính là nguyên tắc 40 –60% trong thực hành.
+
+--- Slide 35 ---
+P H Ầ N  5  ·  C H E C K L I S T
+Production Memory Checklist
+MODUL E I I  · A GE NT  MEMORY 35
+– Short-term: sliding window với threshold phù hợp (15 –30 messages).
+– Summarization: trigger khi vượt threshold, giữ tên + số liệu + quyết định.
+– Long-term: vector store với user_id filter, chỉ lưu thông tin đáng nhớ.
+– Token counting: đo context usage trước mỗi LLM call.
+– Nguyên tắc 40 –60%: compact chủ động, không đợi đầy.
+– Re-inject rules ở cuối context mỗi N lượt.
+– Sub-agent isolation cho search/exploration tasks.
+– Checkpointer + Vector memory: cả hai, không phải chọn 1.
+
+--- Slide 36 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I  · A GE NT  MEMORY 36
+Khái niệm Ghi nhớ
+Short-term Context session hiện tại, sống trong state.messages
+Long-term Xuyên session, cần external store (DB/vector)
+Episodic "Chuyện gì đã xảy ra" — gắn thời điểm
+Semantic "Sự thật là gì" — không gắn thời điểm
+Sliding window Rẻ nhưng mất thông tin hoàn toàn
+Summarization Nén giữ ý chính, trigger khi > threshold
+Context Rot Chất lượng giảm dù chưa tràn, bắt đầu từ 25 –40%
+Nguyên tắc 40 –60% Compact chủ động, đừng đợi đến khi gần đầy
+Re-injection Chèn lại chỉ dẫn ở cuối context — chống fade-out
+
+--- Slide 37 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Memory Types, Management, Compression, Context Rot đều hoan nghênh.
+MODUL E I I  · A GE NT  MEMORY 37
+
+--- Slide 38 ---
+M O C K  I N T E R V I E W  ·  M E M O R Y  T Y P E S
+Câu hỏi phỏng vấn — Memory Types
+MODUL E I I  · A GE NT  MEMORY 38
+Q1
+Nêu 5 loại memory của agent. Phân biệt Episodic và Semantic bằng 2 ví dụ cụ thể cho mỗi loại.
+Q2
+Short-term memory sống trong graph state, Long -term trong external store. Vì sao không lưu tất cả vào state?
+Q3
+Procedural memory nằm trong system prompt. Nếu agent cần "học" procedural mới (quy trình mới), bạn implement thế nào?
+Q4
+Thiết kế memory cho chatbot HR phục vụ 500 nhân viên qua nhiều tháng. Cần loại memory nào, lưu ở đâu?
+Q5
+Agent của bạn "quên" rằng user dị ứng hải sản — gợi ý món tôm. Debug theo thứ tự nào? Lỗi có thể ở đâu?
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  M A N A G E M E N T
+Câu hỏi phỏng vấn — Management & Compression
+MODUL E I I  · A GE NT  MEMORY 39
+Q1
+So sánh sliding window, summarization, và vector memory. Khi nào bạn dùng từng cái?
+Q2
+Summarization trigger khi len(messages) > 20. Nhưng LLM tóm tắt mất chi tiết quan trọng. Bạn cải thiện thế nào?
+Q3
+Tool search trả về 5000 từ nhưng chỉ 50 từ liên quan. 2 cách giảm context pollution — so sánh chi phí và rủi ro.
+Q4
+Hybrid memory = sliding window + summarization + vector memory. Vẽ luồng xử lý khi message mới đến.
+Q5
+Agent chạy 200 lượt, context 150K tokens. Liệt kê 3 nguồn phình context chính và cách xử lý từng nguồn.
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  C O N T E X T  R O T
+Câu hỏi phỏng vấn — Context Rot & Production
+MODUL E I I  · A GE NT  MEMORY 40
+Q1
+Context rot là gì? Khác context overflow thế nào? Vì sao model 200K window vẫn bị rot ở 50K?
+Q2
+Lost-in-the-middle, attention dilution, distractor interference — giải thích từng cơ chế. Cái nào nguy hiểm nhất?
+Q3
+Agent drift có 3 dạng: goal drift, reasoning drift, context drift. Cho ví dụ coding agent bị goal drift.
+Q4
+Nguyên tắc 40 –60% nghĩa là compact ở 40% window. Đa số agent compact ở 80 –95%. Vì sao 40 –60% tốt hơn?
+Q5
+Re-inject instructions ở cuối context là cách hiệu quả nhất chống fade -out. Giải thích cơ chế attention đằng sau và cách Claude Code áp 
+dụng.

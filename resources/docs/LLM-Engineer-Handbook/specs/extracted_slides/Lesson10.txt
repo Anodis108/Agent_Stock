@@ -1,0 +1,684 @@
+--- Slide 1 ---
+L L M  E N G I N E E R  2 0 2 6  - M O D U L E  I I
+Building Agents với LangGraph
+State graph, tool execution loop, error recovery, plan/act separation, memory, và human-in-the-loop.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I  · L A NGGR APH 02
+01 State Graph cơ bản
+Biểu diễn agent bằng State, Nodes, Edges — nền tảng 
+cho mọi thứ sau.
+02 T ool Execution Loop
+Xây vòng lặp agent → tool → agent, biết khi nào dừng 
+và phục hồi lỗi.
+03 Plan/Act Separation
+Tách lập kế hoạch khỏi hành động — giới hạn tool 
+theo phase.
+04 Memory & Human-in-the-Loop
+Checkpointer giữ state qua nhiều lượt, interrupt để 
+con người phê duyệt.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I  · L A NGGR APH 03
+PH Ầ N  1 State, Nodes, Edges Đồ thị có hướng — nền tảng LangGraph
+PH Ầ N  2 Tool Execution Loop Định nghĩa tools, T oolNode, vòng lặp ReAct
+PH Ầ N  3 Loop Termination & Error 
+Recovery 5 chiến lược dừng, error handling, loop detection
+PH Ầ N  4 Plan/Act Separation Tách lập kế hoạch khỏi hành động
+PH Ầ N  5 Memory & HITL Checkpointer, interrupt, hands -on assistant
+
+--- Slide 4 ---
+01
+State, Nodes, Edges
+Đồ thị có hướng — nền tảng LangGraph
+MODUL E I I  · L A NGGR APH 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  T Ổ N G  Q U A N
+LangGraph: Agent = State Graph
+MODUL E I I  · L A NGGR APH 05
+LangGraph biểu diễn agent như đồ thị có hướng: mỗi bước là Node, luồng là Edge, dữ liệu chia sẻ qua State.
+State
+TypedDict chứa toàn bộ dữ liệu graph: 
+messages, step_count, plan...
+Mỗi node nhận state → trả partial update → 
+LangGraph merge tự động.
+Nodes
+Hàm Python nhận state, trả dict update.
+Mỗi node = 1 bước: agent, tool, plan, 
+verify...
+Pure function — không side effect ngoài 
+state.
+Edges
+Nối 2 nodes. Static: luôn A→B.
+Conditional: router function quyết định đi 
+đâu dựa trên state.
+Đây là cách agent "tự quyết định" bước 
+tiếp.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  S T A T E
+Định nghĩa State
+MODUL E I I  · L A NGGR APH 06
+from typing import TypedDict, Annotated
+from langgraph.graph.message import (
+add_messages)
+class AgentState(TypedDict):
+messages: Annotated[
+list, add_messages]
+step_count: int
+Annotated + add_messages
+Mặc định: ghi đè. Với add_messages: 
+APPEND vào list — giữ lịch sử hội thoại.
+step_count
+Đếm số bước — dùng cho loop termination 
+và monitoring.
+State là "bộ nhớ" của graph
+Mọi node đọc/ghi thông qua state. Node A ghi kết quả → Node B đọc kết quả đó. Không truyền data trực tiếp giữa nodes — luôn qua state.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  N O D E S
+Agent Node
+MODUL E I I  · L A NGGR APH 07
+from langchain_openai import ChatOpenAI
+llm = ChatOpenAI(model="gpt -4o-mini")
+def agent_node(state: AgentState) -> dict:
+response = llm.invoke(state["messages"])
+return {
+"messages": [response],
+"step_count": state["step_count"]+1}
+Input: state
+Nhận toàn bộ state hiện tại.
+Output: dict
+Chỉ trả fields cần update — LangGraph 
+merge vào state.
+Node không cần biết graph structure
+Node chỉ biết state — không biết node nào gọi nó hay node nào tiếp theo. Graph structure nằm ở edges, không ở nodes. Điều này ch o phép reuse 
+nodes.
+
+--- Slide 8 ---
+P H Ầ N  1  ·  E D G E S
+Conditional Edges: Rẽ nhánh theo State
+MODUL E I I  · L A NGGR APH 08
+from langgraph.graph import StateGraph, START, END
+def should_continue(state: AgentState) -> str:
+last = state["messages"][-1]
+if last.tool_calls:
+return "tools"
+return END
+graph = StateGraph(AgentState)
+graph.add_node("agent", agent_node)
+graph.add_edge(START, "agent")
+graph.add_conditional_edges(
+"agent", should_continue,
+{"tools": "tools", END: END})
+Conditional edge = decision point
+Model có tool_calls → gọi "tools". Không có → END. Đây chính là cách agent "tự quyết".
+
+--- Slide 9 ---
+02
+Tool Execution Loop
+Định nghĩa tools, ToolNode, vòng lặp ReAct
+MODUL E I I  · L A NGGR APH 09
+
+--- Slide 10 ---
+P H Ầ N  2  ·  T O O L S
+Định nghĩa T ools
+MODUL E I I  · L A NGGR APH 10
+from langchain_core.tools import tool
+@tool
+def search_vietnamese_news(
+query: str) -> str:
+"""Tìm kiếm tin tức tiếng Việt"""
+return f"Kết quả cho '{query}': ..."
+@tool
+def get_stock_price(
+symbol: str) -> str:
+"""Lấy giá cổ phiếu theo mã"""
+return f"{symbol}: 68,500 VND"
+tools = [search_vietnamese_news,
+get_stock_price]
+llm_with_tools = llm.bind_tools(tools)
+@tool decorator
+Tự tạo schema từ type hints + docstring. 
+LLM đọc schema để biết cách gọi.
+bind_tools
+Gắn tool schemas vào LLM — model biết 
+tools khả dụng và output JSON để gọi.
+
+--- Slide 11 ---
+P H Ầ N  2  ·  T O O L N O D E
+ToolNode: Tự động thực thi Tool Calls
+MODUL E I I  · L A NGGR APH 11
+from langgraph.prebuilt import ToolNode
+tool_node = ToolNode(tools)
+# Build graph với tool loop
+graph = StateGraph(AgentState)
+graph.add_node("agent", agent_node)
+graph.add_node("tools", tool_node)
+graph.add_edge(START, "agent")
+graph.add_conditional_edges(
+"agent", should_continue,
+{"tools": "tools", END: END})
+graph.add_edge("tools", "agent")
+app = graph.compile()
+tools → agent: vòng lặp ReAct
+Sau khi chạy tool, quay lại agent — agent nhận observation, quyết định tiếp.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  R E A C T
+ReAct Loop trong LangGraph
+MODUL E I I  · L A NGGR APH 12
+Graph agent → tools → agent → ... → END chính là ReAct loop (Bài 1) được biểu diễn bằng state graph.
+START Agent Node Tool Node Agent Node→
+tool calls
+→ →
+END
+no tool calls
+result = app.invoke({
+"messages": [{"role": "user",
+"content": "Giá FPT hôm nay?"}],
+"step_count": 0,
+}, config={"recursion_limit": 15})
+
+--- Slide 13 ---
+03
+Termination &Error Recovery
+Khi nào dừng, xử lý lỗi, phát hiện vòng lặp
+MODUL E I I  · L A NGGR APH 13
+
+--- Slide 14 ---
+P H Ầ N  3  ·  T E R M I N A T I O N
+5 Chiến lược dừng Agent
+MODUL E I I  · L A NGGR APH 14
+Chiến lược Cách hoạt động Khi nào dùng
+Model tự quyết Model ngừng gọi tool, trả text Luôn có — cơ chế cơ bản nhất
+Max steps recursion_limit giới hạn cứng Luôn thêm làm lưới an toàn
+Explicit stop tool Agent gọi final_answer để kết thúc Task cần xác nhận rõ đã xong
+Goal verification LLM call riêng check mục tiêu đạt chưa Task quan trọng, cần double -check
+Cost/token budget Dừng khi vượt ngân sách Production, kiểm soát chi phí
+Best practice
+Kết hợp: model tự quyết (mặc định) + max steps (lưới an toàn) + cost budget (production). Explicit stop tool cho coding/resea rch agents cần xác 
+nhận xong.
+
+--- Slide 15 ---
+P H Ầ N  3  ·  S T O P  T O O L
+Explicit Stop Tool: final_answer
+MODUL E I I  · L A NGGR APH 15
+@tool
+def final_answer(answer: str) -> str:
+"""Nộp câu trả lời cuối cùng.
+Chỉ gọi khi đã hoàn thành."""
+return answer
+def should_continue(state) -> str:
+last = state["messages"][-1]
+if not last.tool_calls:
+return END
+# final_answer → dừng graph
+if last.tool_calls[0]["name"]
+== "final_answer":
+return END
+return "tools"
+Vì sao cần?
+Model tự dừng không đủ tin cậy cho task 
+phức tạp. Explicit tool = contract rõ ràng: 
+"tôi đã xong".
+Khi nào dùng
+Coding agent: chỉ dừng khi test pass.
+Research agent: chỉ dừng khi đủ sources.
+Analysis: chỉ dừng khi có kết luận.
+
+--- Slide 16 ---
+P H Ầ N  3  ·  E R R O R
+Error Recovery: Trả lỗi về cho Model
+MODUL E I I  · L A NGGR APH 16
+Khi tool thất bại, ĐỪNG raise exception — trả lỗi dưới dạng tool message để model tự điều chỉnh.
+def tool_node_with_recovery(state) -> dict:
+last = state["messages"][-1]
+results = []
+for call in last.tool_calls:
+try:
+output = execute_tool(call)
+except Exception as e:
+# Lỗi = observation bình thường
+output = (f"LỖI: {e}. "
+f"Hãy thử cách khác.")
+results.append({
+"role": "tool",
+"tool_call_id": call["id"],
+"content": str(output)})
+return {"messages": results}
+Model hiện đại tự điều chỉnh tốt khi thấy lỗi
+Đừng che giấu lỗi (retry âm thầm, giá trị mặc định). Model đủ mạnh để đọc lỗi và thử hướng khác.
+
+--- Slide 17 ---
+P H Ầ N  3  ·  L O O P
+Phát hiện vòng lặp (Repetition Detection)
+MODUL E I I  · L A NGGR APH 17
+def detect_repetition(state, window=4):
+"""N tool calls gần nhất giống hệt?"""
+recent = [
+m.tool_calls[0]
+for m in state["messages"][-window:]
+if hasattr(m,"tool_calls")
+and m.tool_calls]
+if len(recent) < window:
+return False
+return len(set(
+str(c) for c in recent)) == 1
+def agent_with_loop_check(state):
+if detect_repetition(state):
+return {"messages":[{
+"role":"system",
+"content":"Bạn đang lặp lại."
+" Thử cách hoàn toàn khác."}]}
+return {"messages":[
+llm_with_tools.invoke(
+state["messages"])]}
+Vì sao cần?
+Agent gọi cùng tool 4 lần liên tiếp = bị kẹt. 
+Inject system message để phá vòng lặp.
+window = 4
+4 tool calls liên tiếp giống nhau = đủ 
+evidence bị kẹt. Quá nhỏ (2) → false 
+positive.
+
+--- Slide 18 ---
+04
+Plan/Act Separation
+Tách lập kế hoạch khỏi hành động
+MODUL E I I  · L A NGGR APH 18
+
+--- Slide 19 ---
+P H Ầ N  4  ·  V Ấ N  Đ Ề
+Vấn đề: Hành động trước khi hiểu rõ
+MODUL E I I  · L A NGGR APH 19
+Agent mặc định có full tool access ngay từ đầu — có thể sửa file, xoá dữ liệu, gọi API trước khi hiểu rõ task.
+Không tách Plan/Act
+Agent nhận task → gọi tool ngay.
+Rủi ro: sửa file sai, xoá nhầm, gọi API không cần thiết.
+Không có cơ hội review trước khi hành động.
+Tách Plan/Act
+Plan mode: đọc + phân tích, KHÔNG sửa.
+Act mode: thực thi theo plan đã duyệt.
+Giới hạn tool theo phase — ranh giới cứng.
+Đây là quyết định kiến trúc, không chỉ prompt
+Chỉ dặn model "lập kế hoạch trước" trong prompt không đủ tin cậy — model vẫn có thể lẫn lộn. Giới hạn tool khả dụng theo node mớ i đảm bảo 
+ranh giới cứng.
+
+--- Slide 20 ---
+P H Ầ N  4  ·  C O D E
+Plan/Act: Implementation
+MODUL E I I  · L A NGGR APH 20
+class PlanActState(TypedDict):
+messages: Annotated[list, add_messages]
+plan: str
+mode: str  # "plan" | "act"
+def plan_node(state) -> dict:
+"""Chỉ có read-only tools"""
+llm_plan = llm.bind_tools(READ_ONLY_TOOLS)
+response = llm_plan.invoke(
+[{"role":"system","content":
+"Phân tích và tạo kế hoạch."
+" KHÔNG sửa file hay chạy lệnh."}]
++ state["messages"])
+return {"messages": [response]}
+def act_node(state) -> dict:
+"""Toàn quyền tool, theo plan đã duyệt"""
+llm_act = llm.bind_tools(ALL_TOOLS)
+response = llm_act.invoke(
+[{"role":"system","content":
+f"Thực thi theo kế hoạch:\n"
+f"{state['plan']}"}]
++ state["messages"])
+return {"messages": [response]}
+
+--- Slide 21 ---
+05
+Memory & HITL
+Checkpointer, Human -in-the-Loop
+MODUL E I I  · L A NGGR APH 21
+
+--- Slide 22 ---
+P H Ầ N  5  ·  M E M O R Y
+Checkpointer: Nhớ qua nhiều lượt
+MODUL E I I  · L A NGGR APH 22
+from langgraph.checkpoint.memory import MemorySaver
+checkpointer = MemorySaver()
+app = graph.compile(
+checkpointer=checkpointer)
+config = {"configurable":
+{"thread_id": "user-123"}}
+# Lượt 1
+app.invoke({"messages": [{"role":"user",
+"content":"Tôi tên Minh."}]}, config)
+# Lượt 2 — agent vẫn nhớ "Minh"
+result = app.invoke({"messages":
+[{"role":"user",
+"content":"Tôi tên gì?"}]}, config)
+thread_id
+Phân biệt các cuộc hội thoại độc lập. Mỗi 
+user/session = 1 thread_id.
+Production
+MemorySaver = RAM, mất khi restart.
+Production: SqliteSaver hoặc PostgresSaver.
+
+--- Slide 23 ---
+P H Ầ N  5  ·  H I T L
+Human-in-the-Loop: interrupt_before
+MODUL E I I  · L A NGGR APH 23
+Với hành động nhạy cảm (xoá dữ liệu, gửi email), cần con người phê duyệt trước khi agent thực thi.
+app = graph.compile(
+checkpointer=checkpointer,
+interrupt_before=["tools"])
+config = {"configurable":
+{"thread_id": "session-1"}}
+result = app.invoke(
+{"messages": [{"role":"user",
+"content":"Huỷ đơn #4521"}]},
+config)
+# Graph dừng TRƯỚC khi chạy tool
+# Kiểm tra tool call
+call = result["messages"][-1].tool_calls[0]
+print(f"Agent muốn: {call['name']}"
+f"({call['args']}) - Đồng ý?")
+# User đồng ý → resume
+final = app.invoke(None, config)
+
+--- Slide 24 ---
+P H Ầ N  5  ·  H I T L
+Chỉnh sửa State trước khi Resume
+MODUL E I I  · L A NGGR APH 24
+# Con người sửa state trước khi resume
+app.update_state(config, {
+"messages": [{
+"role": "user",
+"content":
+"Chỉ huỷ nếu chưa giao hàng."}]})
+final = app.invoke(None, config)
+HITL cần Checkpointer
+interrupt_before/after chỉ hoạt động khi graph có checkpointer — vì 
+cần lưu state tại điểm dừng để resume sau.
+Khi nào dùng HITL
+Xoá/sửa dữ liệu quan trọng.
+Gửi email, tin nhắn.
+Giao dịch tài chính.
+Bất kỳ hành động không thể undo.
+
+--- Slide 25 ---
+P H Ầ N  1  ·  M E N T A L  M O D E L
+LangGraph: Mental Model
+MODUL E I I  · L A NGGR APH 25
+Giống gì?
+State machine — mỗi node là 1 trạng thái, edges là transitions.
+Giống workflow engine (Airflow, Prefect) nhưng cho LLM: nodes gọi 
+LLM, edges conditional dựa trên LLM output.
+Không phải DAG cứng — có cycles (tool loop) và conditional 
+branching.
+Vì sao graph tốt hơn code thuần?
+Code thuần (if/else + while loop) hoạt động cho agent đơn giản.
+LangGraph tỏa sáng khi:
+— Nhiều nhánh conditional
+— Retry loops phức tạp
+— Cần checkpointing (resume)
+— Cần HITL (interrupt)
+— Cần streaming
+— Cần visualization + debug
+Graph là framework, không phải abstraction — bạn vẫn viết Python 
+thuần cho mỗi node.
+
+--- Slide 26 ---
+P H Ầ N  2  ·  S C H E M A
+Tool Schema: Best Practice
+MODUL E I I  · L A NGGR APH 26
+Tiêu chí Tốt Xấu
+Tên tool get_stock_price do_thing
+Docstring Lấy giá cổ phiếu theo mã chứng khoán VN Lấy giá
+Parameters symbol: str (mã như VNM, FPT) s: str
+Return Luôn trả string, có context Trả raw JSON phức tạp
+Error "LỖI: Mã {symbol} không tồn tại" Raise exception
+Schema = giao diện giữa LLM và thế giới
+LLM đọc schema để quyết định gọi tool nào với arguments nào. Schema mơ hồ → LLM gọi sai → agent fail. Đầu tư vào schema desig n = đầu tư vào 
+agent quality.
+
+--- Slide 27 ---
+P H Ầ N  2  ·  S T R E A M I N G
+Streaming: Xem agent hoạt động real-time
+MODUL E I I  · L A NGGR APH 27
+# Stream từng event khi graph chạy
+for event in app.stream(
+{"messages": [{"role":"user",
+"content":"Tìm tin FPT hôm nay"}]},
+config=config,
+stream_mode="values",  # hoặc "updates"
+):
+last = event["messages"][-1]
+if hasattr(last, "tool_calls")
+and last.tool_calls:
+print(f"Calling: "
+f"{last.tool_calls[0]['name']}")
+elif hasattr(last, "content"):
+print(f"Agent: {last.content}")
+Ghi nhớ
+stream_mode="values" → full state mỗi bước. stream_mode="updates" → chỉ phần thay đổi.
+
+--- Slide 28 ---
+P H Ầ N  3  ·  P A T T E R N S
+3 Patterns phổ biến trong LangGraph
+MODUL E I I  · L A NGGR APH 28
+Linear
+A → B → C → END
+Không có branching. Mỗi node chạy 1 lần 
+theo thứ tự cố định.
+Dùng cho: pipeline đơn giản, ETL, 
+preprocessing.
+ReAct Loop
+agent → tools → agent → ...
+Có cycle — lặp cho đến khi model quyết 
+định dừng.
+Dùng cho: phần lớn agents.
+Fan-out/Fan-in
+A → [B, C, D] → E
+Chạy song song nhiều nhánh rồi merge kết 
+quả.
+Dùng cho: multi -source retrieval, parallel 
+tool calls.
+
+--- Slide 29 ---
+P H Ầ N  3  ·  C O S T
+Ước lượng Cost cho Agent
+MODUL E I I  · L A NGGR APH 29
+Bước Tokens ước lượng Cost (GPT-4o-mini)
+System prompt ~500 ~$0.000075
+User message ~100 ~$0.000015
+Mỗi agent step (input) ~500 + history ~$0.0001–0.001
+Mỗi agent step (output) ~200 ~$0.00012
+Tool result (observation) ~200–500 (input tokens)
+Tổng 5-step agent ~5000–8000 tokens ~$0.001–0.005
+Lưu ý
+History tích luỹ mỗi step — step thứ 5 tốn nhiều input tokens hơn step thứ 1. Với agent phức tạp (10+ steps), chi phí chủ yếu từ history dài.
+
+--- Slide 30 ---
+P H Ầ N  4  ·  T E S T I N G
+Testing Agent: 3 cấp độ
+MODUL E I I  · L A NGGR APH 30
+Unit Test: T ool
+Test từng tool riêng biệt.
+assert get_stock_price("VNM") chứa "VNM"
+assert search trả về results
+Nhanh, deterministic, không cần LLM.
+Integration: Graph
+Test graph end-to-end với mock tools.
+result = app.invoke(query)
+assert result có answer
+assert step_count <= max
+Chậm hơn, cần LLM call.
+Trajectory Test
+Kiểm tra agent chọn ĐÚNG tool theo đúng 
+thứ tự.
+assert trajectory == ["search", "get_price", 
+"final_answer"]
+Khó nhất — agent non-deterministic. Bài 5 
+đào sâu.
+
+--- Slide 31 ---
+P H Ầ N  5  ·  D E B U G
+Debug Agent: Xem từng bước
+MODUL E I I  · L A NGGR APH 31
+# Print trace mỗi step
+for event in app.stream(input, config,
+stream_mode="updates"):
+for node_name, update in event.items():
+print(f"\n=== {node_name} ===")
+if "messages" in update:
+for msg in update["messages"]:
+role = getattr(msg,"role",
+msg.get("role","?"))
+content = getattr(msg,
+"content",str(msg))
+print(f"  [{role}] {content[:200]}")
+if hasattr(msg, "tool_calls")
+and msg.tool_calls:
+for tc in msg.tool_calls:
+print(f"  TOOL: "
+f"{tc['name']}"
+f"({tc['args']})")
+
+--- Slide 32 ---
+P H Ầ N  5  ·  D E C I S I O N
+Khi nào dùng LangGraph vs Code thuần?
+MODUL E I I  · L A NGGR APH 32
+Tiêu chí Code thuần (while loop) LangGraph
+Agent đơn giản (1 -2 tools) Đủ, nhanh hơn Over-engineering
+Cần HITL (interrupt/resume) Rất khó tự implement Native support
+Cần memory qua nhiều session Tự code checkpointing Checkpointer có sẵn
+Cần streaming Tự implement stream() có sẵn
+Multi-agent phối hợp Rất phức tạp Sub-graphs có sẵn
+Debug + visualization Tự log LangSmith integration
+Quy tắc
+Agent < 3 tools, không cần HITL/memory → code thuần đủ. Ngược lại → LangGraph tiết kiệm công sức đáng kể.
+
+--- Slide 33 ---
+H A N D S - ON
+Vietnamese Personal Assistant: Architecture
+MODUL E I I  · L A NGGR APH 33
+Kết hợp toàn bộ: tool calling + memory + HITL cho trợ lý cá nhân tiếng Việt.
+1
+Tools
+check_calendar
+send_reminder
+search_restaurant
+→
+2
+State
+AssistantState
+messages (add_messages) →
+3
+Graph
+agent → tools → agent
+interrupt_before=[tools] →
+4
+Memory
+MemorySaver
+thread_id per user
+Flow
+User hỏi → agent quyết định tool → graph dừng trước tool (HITL) → user approve → tool chạy → agent trả lời.
+Lượt sau: agent nhớ context trước nhờ checkpointer + thread_id.
+
+--- Slide 34 ---
+H A N D S - ON
+Vietnamese Assistant: Tools & Graph
+MODUL E I I  · L A NGGR APH 34
+@tool
+def check_calendar(date: str) -> str:
+"""Kiểm tra lịch theo ngày (YYYY-MM-DD)"""
+return f"Ngày {date}: 14h họp team"
+@tool
+def send_reminder(message:str,time:str)->str:
+"""Đặt lời nhắc — cần phê duyệt"""
+return f"Đã đặt '{message}' lúc {time}"
+tools = [check_calendar, send_reminder]
+llm_with_tools = ChatOpenAI(
+model="gpt-4o-mini").bind_tools(tools)
+graph = StateGraph(AssistantState)
+graph.add_node("agent", agent_node)
+graph.add_node("tools", ToolNode(tools))
+graph.add_edge(START, "agent")
+graph.add_conditional_edges("agent",
+should_continue,{"tools":"tools",END:END})
+graph.add_edge("tools", "agent")
+
+--- Slide 35 ---
+H A N D S - ON
+Vietnamese Assistant: Chạy với HITL
+MODUL E I I  · L A NGGR APH 35
+checkpointer = MemorySaver()
+assistant = graph.compile(
+checkpointer=checkpointer,
+interrupt_before=["tools"])
+config = {"configurable":
+{"thread_id": "user-minh"}}
+result = assistant.invoke(
+{"messages": [{"role":"user",
+"content":
+"Chiều nay tôi có lịch gì?"}]},
+config)
+# Graph dừng trước tool call
+call = result["messages"][-1].tool_calls[0]
+print(f"Muốn gọi: {call['name']}")
+# User approve → resume
+final = assistant.invoke(None, config)
+
+--- Slide 36 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I  · L A NGGR APH 36
+Thành phần Vai trò API chính
+State Dữ liệu chia sẻ giữa nodes TypedDict + add_messages
+Conditional Edge Rẽ nhánh theo state add_conditional_edges
+ToolNode Tự động thực thi tool calls langgraph.prebuilt.ToolNode
+Termination 5 chiến lược dừng recursion_limit, final_answer
+Error Recovery Trả lỗi về cho model try/except trong tool node
+Plan/Act Tách planning khỏi execution Node riêng + tool set riêng
+Checkpointer Nhớ qua nhiều lượt MemorySaver, SqliteSaver
+HITL Phê duyệt trước hành động interrupt_before
+
+--- Slide 37 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về State Graph, Tool Loop, Error Recovery, Plan/Act, Memory, hay HITL đều hoan nghênh.
+MODUL E I I  · L A NGGR APH 37
+
+--- Slide 38 ---
+M O C K  I N T E R V I E W  ·  G R A P H
+Câu hỏi phỏng vấn — State Graph & Tool Loop
+MODUL E I I  · L A NGGR APH 38
+Q1 Giải thích State, Node, Edge trong LangGraph. Vì sao dùng Annotated[list, add_messages] thay vì list thường?
+Q2 Vẽ đồ thị ReAct agent: START → agent → tools → agent → END. Conditional edge nào quyết định rẽ nhánh?
+Q3 Agent gọi tool 10 lần liên tiếp mà vẫn chưa trả lời. Bạn xử lý thế nào? Nêu 3 cơ chế phòng vệ.
+Q4 ToolNode là gì? Vì sao dùng ToolNode có sẵn thay vì viết logic parse JSON thủ công?
+Q5 recursion_limit = 15 nghĩa là gì? Nếu agent cần 20 bước thì sao?
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  E R R O R  &  P L A N
+Câu hỏi phỏng vấn — Error Recovery & Plan/Act
+MODUL E I I  · L A NGGR APH 39
+Q1 Tool trả về lỗi. Bạn nên raise exception hay trả lỗi về cho model? Giải thích vì sao và cho ví dụ.
+Q2 Agent lặp lại cùng tool call 4 lần. detect_repetition hoạt động thế nào? Window = 4 là hợp lý hay nên khác?
+Q3 Plan/Act separation giới hạn tool theo phase. Vì sao điều này tốt hơn chỉ dặn model "lập kế hoạch trước" trong prompt?
+Q4 Thiết kế agent sửa code: Plan mode đọc + phân tích, Act mode sửa + chạy test. Mô tả state, nodes, edges.
+Q5 Goal verification dùng LLM call riêng kiểm tra mục tiêu đạt chưa. Chi phí thêm có đáng không? Khi nào nên dùng?
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  M E M O R Y  &  H I T L
+Câu hỏi phỏng vấn — Memory & Human-in-the-Loop
+MODUL E I I  · L A NGGR APH 40
+Q1 Checkpointer lưu state qua nhiều lượt invoke. Khác gì với Memory ở Bài 3? Chúng bổ sung nhau thế nào?
+Q2 MemorySaver lưu trong RAM. Production cần gì khác? So sánh SqliteSaver và PostgresSaver.
+Q3 interrupt_before=["tools"] dừng graph trước MỌI tool call. Nếu chỉ muốn dừng cho tool nguy hiểm thì sao?
+Q4 User không approve tool call. Bạn xử lý thế nào? Có nên để agent thử cách khác không?
+Q5 Thiết kế HITL cho chatbot ngân hàng: chuyển tiền cần approve, tra cứu số dư không cần. Mô tả kiến trúc graph.

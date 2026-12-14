@@ -1,0 +1,597 @@
+--- Slide 1 ---
+LLM ENGINEER · MODULE II
+Multi-Agent
+Systems
+Chia nhỏ công việc cho nhiều agent chuyên biệt — patterns, framework, và thực hành với LangGraph.
+
+--- Slide 2 ---
+GIỚI THIỆU
+Mục tiêu bài học
+MODULE II · MULTI-AGENT
+02
+01
+Nhận diện khi nào cần Multi-Agent
+1 agent quá nhiều tool/trách nhiệm → system prompt phình to, model dễ nhầm domain.
+02
+4 Patterns điều phối
+Sequential, Hierarchical, Collaborative, Swarm — biết chọn đúng pattern cho từng bài toán.
+03
+So sánh Framework
+LangGraph, CrewAI, OpenAI Agents SDK, AutoGen — điểm mạnh/yếu từng framework.
+04
+Xây Supervisor Pattern
+Thực hành LangGraph: Supervisor điều phối Researcher + Writer — nền tảng cho capstone.
+
+--- Slide 3 ---
+GIỚI THIỆU
+Nội dung chương trình
+MODULE II · MULTI-AGENT
+03
+PHẦN 1
+Patterns
+Sequential, Hierarchical, Collaborative, Swarm
+PHẦN 2
+Framework Comparison
+LangGraph, CrewAI, OpenAI Agents SDK, AutoGen
+PHẦN 3
+Hands-on
+Supervisor điều phối Researcher + Writer với LangGraph
+
+--- Slide 4 ---
+01
+Patterns
+Sequential, Hierarchical, Collaborative, Swarm
+MODULE II · MULTI-AGENT
+04
+
+--- Slide 5 ---
+PHẦN 1 · VẤN ĐỀ
+Vì sao cần Multi-Agent?
+MODULE II · MULTI-AGENT
+05
+1 agent với quá nhiều tool và trách nhiệm trở nên khó kiểm soát.
+Triệu chứng của 1 Agent quá tải
+System prompt phình to — cố nhồi mọi domain vào 1 chỗ.
+
+Model dễ nhầm lẫn giữa các domain khác nhau.
+
+Tool sprawl (Bài 4) — quá nhiều tool để chọn đúng.
+Giải pháp: Chia nhỏ
+Nhiều agent CHUYÊN BIỆT, mỗi agent ít tool, ít trách nhiệm.
+
+Liên hệ trực tiếp nguyên tắc 5-Tool (Bài 4): chuyên gia hẹp thay vì biết tuốt.
+Câu hỏi cốt lõi của bài này
+Chia nhỏ RỒI THÌ SAO? — Cần cơ chế để các agent chuyên biệt PHỐI HỢP với nhau. Đây chính là 4 pattern sẽ học: Sequential, Hierarchical, Collaborative, Swarm — mỗi pattern là 1 cách phối hợp khác nhau.
+
+--- Slide 6 ---
+PHẦN 1 · TỔNG QUAN
+4 Multi-Agent Patterns
+MODULE II · MULTI-AGENT
+06
+Multi-Agent Patterns
+Sequential
+Hierarchical
+Collaborative
+Swarm
+Sequential
+A → B → C
+
+Thứ tự cố định, không quay lại.
+Hierarchical
+Supervisor điều phối Workers.
+
+Worker không nói chuyện trực tiếp.
+Collaborative
+Nhiều agent bàn bạc, phản biện.
+
+Không thứ bậc cố định.
+Swarm
+Agent tự handoff ngang hàng.
+
+Phi tập trung.
+
+--- Slide 7 ---
+PHẦN 1 · SEQUENTIAL
+Pattern 1: Sequential
+MODULE II · MULTI-AGENT
+07
+Agent chạy theo thứ tự cố định — output của agent trước là input của agent sau.
+Input
+Researcher
+Analyzer
+Writer
+→
+Phù hợp khi
+Quy trình có thứ tự RÕ RÀNG.
+
+Không cần agent quay lại bước trước.
+
+Ví dụ: research → phân tích → viết báo cáo.
+Đặc điểm
+Kiểm soát: CAO — thứ tự cố định, dễ dự đoán.
+
+Độ phức tạp giao tiếp: THẤP — mỗi agent chỉ nhận output từ agent liền trước.
+
+--- Slide 8 ---
+PHẦN 1 · HIERARCHICAL
+Pattern 2: Hierarchical (Supervisor)
+MODULE II · MULTI-AGENT
+08
+Một Supervisor agent nhận task, quyết định giao cho Worker nào, tổng hợp kết quả — Worker KHÔNG giao tiếp trực tiếp với nhau.
+Supervisor
+Worker: Research
+Worker: Code
+Worker: Writing
+Phù hợp khi
+Task cần định tuyến ĐỘNG (không biết trước cần Worker nào). Cần kiểm soát tập trung về thứ tự và điều phối.
+
+Kiểm soát: CAO (qua Supervisor). Độ phức tạp giao tiếp: TRUNG BÌNH.
+
+--- Slide 9 ---
+PHẦN 1 · COLLABORATIVE
+Pattern 3: Collaborative
+MODULE II · MULTI-AGENT
+09
+Nhiều agent cùng thảo luận, phản biện lẫn nhau trước khi chốt kết quả — không có thứ bậc cố định.
+Agent A: Đề xuất
+Agent B: Phản biện
+Agent C: Tổng hợp
+Phù hợp khi
+Task cần NHIỀU GÓC NHÌN để giảm sai sót.
+
+Ví dụ: 1 agent viết code, 1 agent review, lặp lại đến khi đạt chất lượng.
+Đặc điểm
+Kiểm soát: TRUNG BÌNH.
+
+Độ phức tạp giao tiếp: CAO — nhiều vòng qua lại giữa các agent trước khi chốt.
+
+--- Slide 10 ---
+PHẦN 1 · SWARM
+Pattern 4: Swarm
+MODULE II · MULTI-AGENT
+10
+Agent tự quyết định chuyển giao (handoff) trực tiếp cho agent khác dựa trên ngữ cảnh — không qua Supervisor trung tâm.
+Agent Sales
+Agent Support
+Agent Billing
+cần kỹ thuật
+cần thanh toán
+Phù hợp khi
+Ngữ cảnh hội thoại chuyển hướng LINH HOẠT.
+
+Không có "trung tâm điều phối" tự nhiên.
+
+Ví dụ: hệ thống customer service đa domain.
+Đặc điểm
+Kiểm soát: THẤP (phi tập trung).
+
+Độ phức tạp giao tiếp: CAO — handoff động, khó dự đoán trước luồng.
+
+--- Slide 11 ---
+PHẦN 1 · SO SÁNH
+So sánh 4 Patterns
+MODULE II · MULTI-AGENT
+11
+Capstone dùng Hierarchical
+Kiến trúc Planner → Researcher/Analyzer/Writer trong capstone (Bài 7) là pattern Hierarchical: Planner đóng vai Supervisor, điều phối 3 Worker chuyên biệt theo kế hoạch đã lập.
+
+--- Slide 12 ---
+PHẦN 1 · DECISION
+Chọn Pattern nào cho Bài toán của bạn?
+MODULE II · MULTI-AGENT
+12
+Có thể kết hợp nhiều pattern
+Hierarchical Supervisor có thể điều phối 1 Worker chạy Sequential bên trong. Đừng cứng nhắc chọn 1 pattern duy nhất cho toàn hệ thống — chọn theo TỪNG PHẦN của bài toán.
+
+--- Slide 13 ---
+02
+Framework Comparison
+LangGraph, CrewAI, OpenAI Agents SDK, AutoGen
+MODULE II · MULTI-AGENT
+13
+
+--- Slide 14 ---
+PHẦN 2 · TỔNG QUAN
+4 Framework hỗ trợ Multi-Agent
+MODULE II · MULTI-AGENT
+14
+Ghi nhớ
+Mỗi framework "tự nhiên" phù hợp với 1 vài pattern hơn framework khác — không có framework nào tối ưu cho cả 4 pattern.
+
+--- Slide 15 ---
+PHẦN 2 · LANGGRAPH
+LangGraph: Subgraph + Shared State
+MODULE II · MULTI-AGENT
+15
+Mỗi agent là 1 subgraph hoặc node, giao tiếp qua shared state — tái sử dụng nguyên vẹn mọi kiến thức Bài 2-4.
+Điểm mạnh
+Kiểm soát chi tiết luồng dữ liệu.
+Dễ debug — trace dạng cây (Bài 5).
+Tích hợp checkpointer/HITL đã học (Bài 2) nguyên vẹn cho từng agent con.
+Điểm yếu
+Cần TỰ CODE cấu trúc điều phối — không có "Crew" hay "handoff" cấp cao sẵn có như CrewAI/OpenAI SDK.
+Vì sao đây là lựa chọn mặc định của khoá học
+Không phải học lại mental model mới — State, Node, Edge, Checkpointer, HITL từ Bài 2-4 áp dụng trực tiếp cho multi-agent.
+
+--- Slide 16 ---
+PHẦN 2 · CREWAI
+CrewAI: Khai báo Role/Goal cấp cao
+MODULE II · MULTI-AGENT
+16
+researcher = Agent(role="Researcher", goal="Tìm thông tin chính xác")
+writer = Agent(role="Writer", goal="Viết báo cáo dễ hiểu")
+
+crew = Crew(
+    agents=[researcher, writer],
+    tasks=[research_task, write_task],
+    process=Process.sequential,
+)
+Điểm mạnh
+API cấp cao — khai báo role, goal, backstory rất nhanh. Phù hợp prototype.
+Điểm yếu
+Ít linh hoạt khi cần logic điều phối phức tạp hoặc rẽ nhánh động (khác Hierarchical với routing phức tạp).
+
+--- Slide 17 ---
+PHẦN 2 · OPENAI SDK
+OpenAI Agents SDK: Handoffs
+MODULE II · MULTI-AGENT
+17
+researcher = Agent(name="Researcher", instructions="Tìm thông tin",
+                    handoffs=[])
+writer = Agent(name="Writer", instructions="Viết báo cáo",
+               handoffs=[])
+
+triage = Agent(name="Supervisor", handoffs=[researcher, writer])
+Điểm mạnh
+Cú pháp handoffs cực đơn giản cho Swarm pattern. Tích hợp chặt với OpenAI models.
+Điểm yếu
+Gắn với hệ sinh thái OpenAI — khó đổi provider. Ít kiểm soát state chi tiết như LangGraph.
+
+--- Slide 18 ---
+PHẦN 2 · AUTOGEN
+AutoGen: Conversation & GroupChat
+MODULE II · MULTI-AGENT
+18
+Agent giao tiếp qua conversation (message passing), có GroupChat cho nhiều agent thảo luận cùng lúc.
+Điểm mạnh
+Mạnh nhất cho pattern COLLABORATIVE — agent "thảo luận" tự nhiên qua nhiều lượt như hội thoại thật.
+
+Phù hợp research, brainstorm, code review nhiều vòng.
+Điểm yếu
+Khó kiểm soát CHÍNH XÁC luồng như graph tường minh (LangGraph) — conversation có thể đi lệch hướng khó dự đoán.
+
+--- Slide 19 ---
+PHẦN 2 · CÙNG Ý TƯỞNG
+So sánh cú pháp: Cùng 1 ý tưởng Supervisor
+MODULE II · MULTI-AGENT
+19
+Supervisor điều phối Researcher + Writer — biểu diễn khác nhau tuỳ framework, nhưng cùng bản chất.
+# CrewAI
+researcher = Agent(role="Researcher", goal="Tìm thông tin chính xác")
+writer = Agent(role="Writer", goal="Viết báo cáo dễ hiểu")
+crew = Crew(agents=[researcher, writer], tasks=[...], process=Process.sequential)
+# OpenAI Agents SDK
+researcher = Agent(name="Researcher", instructions="Tìm thông tin", handoffs=[])
+triage = Agent(name="Supervisor", handoffs=[researcher, writer])
+Ghi nhớ
+LangGraph biểu diễn ý tưởng này bằng State + Node + Conditional Edge — xem Phần 3.
+
+--- Slide 20 ---
+PHẦN 2 · DECISION
+Chọn Framework nào?
+MODULE II · MULTI-AGENT
+20
+Vì sao capstone vẫn dùng LangGraph
+LangGraph biểu diễn multi-agent như subgraph lồng trong graph lớn hơn — state, checkpointer, HITL, tool execution loop đã học ở Bài 2-4 dùng lại nguyên vẹn. Tránh phải học lại mental model mới hoàn toàn như khi chuyển sang CrewAI/AutoGen.
+
+--- Slide 21 ---
+03
+Hands-on
+Supervisor điều phối Researcher + Writer với LangGraph
+MODULE II · MULTI-AGENT
+21
+
+--- Slide 22 ---
+PHẦN 3 · ARCHITECTURE
+Kiến trúc: Supervisor + 2 Workers
+MODULE II · MULTI-AGENT
+22
+Đơn giản hoá của kiến trúc capstone — Supervisor quyết định gọi Researcher hay Writer, dựa trên trạng thái hiện tại.
+Supervisor
+Researcher
+Writer
+Luồng hoạt động
+Supervisor xem task + research_notes hiện có → quyết định: cần researcher tìm thêm thông tin, hay đã đủ để writer viết báo cáo, hay đã done. Worker chạy xong LUÔN quay lại Supervisor — không giao tiếp trực tiếp với nhau (đúng đặc trưng Hierarchical).
+
+--- Slide 23 ---
+PHẦN 3 · STATE
+Shared State cho Multi-Agent
+MODULE II · MULTI-AGENT
+23
+from typing import TypedDict, Annotated
+from langgraph.graph.message import add_messages
+
+class SupervisorState(TypedDict):
+    messages: Annotated[list, add_messages]
+    task: str
+    research_notes: str
+    next_agent: str
+research_notes
+Tích luỹ dần qua mỗi lần Researcher chạy — Writer đọc từ đây.
+next_agent
+Supervisor ghi quyết định vào đây — Conditional Edge đọc để route.
+
+--- Slide 24 ---
+PHẦN 3 · TOOL
+Tool cho Researcher
+MODULE II · MULTI-AGENT
+24
+from langchain_core.tools import tool
+
+@tool
+def search_web(query: str) -> str:
+    """Tìm kiếm thông tin trên web."""
+    return f"Kết quả tìm kiếm cho '{query}': [thông tin mô phỏng]"
+Đơn giản hoá cho mục đích minh hoạ
+Trong thực tế, search_web sẽ gọi API thật (Tavily, Serper, Google Search API). Cấu trúc tool này giống hệt @tool đã học ở Bài 2 — không có gì thay đổi khi dùng trong multi-agent.
+
+--- Slide 25 ---
+PHẦN 3 · SUPERVISOR NODE
+Supervisor Node: Quyết định Agent tiếp theo
+MODULE II · MULTI-AGENT
+25
+SUPERVISOR_PROMPT = """Bạn điều phối 2 agent: 'researcher'
+(tìm thông tin) và 'writer' (viết báo cáo từ thông tin đã có).
+Nhiệm vụ: {task}
+Ghi chú nghiên cứu hiện có: {notes}
+
+Quyết định agent tiếp theo cần chạy. Nếu đã đủ thông tin
+để viết, chọn 'writer'. Nếu đã có báo cáo hoàn chỉnh,
+chọn 'done'. Chỉ trả về 1 từ: researcher, writer, hoặc done."""
+
+def supervisor_node(state: SupervisorState) -> dict:
+    decision = llm.invoke(SUPERVISOR_PROMPT.format(
+        task=state["task"],
+        notes=state.get("research_notes", "Chưa có")
+    )).content.strip().lower()
+    return {"next_agent": decision}
+
+def route_supervisor(state: SupervisorState) -> str:
+    return state["next_agent"] if state["next_agent"]
+        in ["researcher", "writer"] else END
+
+--- Slide 26 ---
+PHẦN 3 · WORKER NODES
+Researcher Node & Writer Node
+MODULE II · MULTI-AGENT
+26
+def researcher_node(state: SupervisorState) -> dict:
+    llm_with_tools = llm.bind_tools([search_web])
+    response = llm_with_tools.invoke(
+        f"Nghiên cứu thông tin cho nhiệm vụ: {state['task']}")
+    if response.tool_calls:
+        results = [search_web.invoke(c["args"])
+                   for c in response.tool_calls]
+        notes = "\n".join(results)
+    else:
+        notes = response.content
+    return {"research_notes":
+            state.get("research_notes", "") + "\n" + notes}
+
+def writer_node(state: SupervisorState) -> dict:
+    report = llm.invoke(
+        f"Viết báo cáo ngắn gọn cho nhiệm vụ "
+        f"'{state['task']}' dựa trên:\n{state['research_notes']}")
+    return {"messages": [report]}
+
+--- Slide 27 ---
+PHẦN 3 · BUILD GRAPH
+Xây dựng Graph: Nối Supervisor với Workers
+MODULE II · MULTI-AGENT
+27
+graph = StateGraph(SupervisorState)
+graph.add_node("supervisor", supervisor_node)
+graph.add_node("researcher", researcher_node)
+graph.add_node("writer", writer_node)
+
+graph.add_edge(START, "supervisor")
+graph.add_conditional_edges(
+    "supervisor", route_supervisor,
+    {"researcher": "researcher", "writer": "writer", END: END},
+)
+graph.add_edge("researcher", "supervisor")
+# Quay lại Supervisor sau khi research xong
+graph.add_edge("writer", "supervisor")
+# Quay lại Supervisor để xác nhận done
+
+app = graph.compile()
+
+--- Slide 28 ---
+PHẦN 3 · CHẠY
+Chạy Multi-Agent Graph
+MODULE II · MULTI-AGENT
+28
+result = app.invoke(
+    {
+        "messages": [],
+        "task": "Tóm tắt xu hướng AI Agent tại Việt Nam năm 2026",
+        "research_notes": "",
+        "next_agent": "",
+    },
+    config={"recursion_limit": 10},
+)
+print(result["messages"][-1].content)
+Vì sao recursion_limit=10?
+Vòng Supervisor → Worker → Supervisor lặp lại nhiều lần trước khi "done" — cần đủ lớn để hoàn thành task nhưng đủ nhỏ để tránh chạy vô hạn nếu Supervisor kẹt.
+
+--- Slide 29 ---
+PHẦN 3 · GIỚI HẠN VÒNG LẶP
+Giới hạn số vòng Supervisor ↔ Worker
+MODULE II · MULTI-AGENT
+29
+Giống ReAct loop (Bài 1-2), vòng Supervisor → Worker → Supervisor có thể chạy VÔ HẠN nếu Supervisor không bao giờ quyết định 'done'.
+Luôn set recursion_limit
+Lưới an toàn cứng — LangGraph tự dừng khi vượt giới hạn, tránh chi phí và thời gian chạy vô hạn.
+Cân nhắc thêm đếm vòng trong state
+loop_count: int trong SupervisorState — Supervisor có thể tự nhận biết "đã thử 5 lần chưa xong" và quyết định dừng có kiểm soát thay vì bị LangGraph cắt ngang đột ngột.
+Liên hệ Bài 5 (Agent Evaluation)
+Loop detection là metric đặc thù agent đã học — với multi-agent, cần giám sát THÊM "Supervisor loop count" — số lần Supervisor gọi lại cùng 1 Worker liên tiếp mà không tiến triển.
+
+--- Slide 30 ---
+PHẦN 3 · MỞ RỘNG
+Mở rộng: Từ 2 Workers đến Kiến trúc Capstone
+MODULE II · MULTI-AGENT
+30
+Kiến trúc Hands-on hôm nay là bản đơn giản hoá trực tiếp của capstone (Bài 7).
+Ghi nhớ
+Mọi khái niệm hôm nay (State, Conditional Edge, recursion_limit) áp dụng trực tiếp — chỉ tăng số lượng Worker và độ phức tạp của Planner.
+
+--- Slide 31 ---
+PHẦN 1 · CẠM BẪY
+Cạm bẫy thường gặp khi thiết kế Multi-Agent
+MODULE II · MULTI-AGENT
+31
+Multi-agent không phải "luôn tốt hơn"
+Nếu 1 agent với tool selection tốt (Bài 4: hierarchical grouping, tool search) đã đủ xử lý task — đừng thêm phức tạp multi-agent không cần thiết. Multi-agent giải quyết vấn đề TỔ CHỨC, không phải vấn đề NĂNG LỰC.
+
+--- Slide 32 ---
+PHẦN 1 · CHI PHÍ
+Overhead: Multi-Agent tốn kém hơn 1 Agent
+MODULE II · MULTI-AGENT
+32
+Mỗi lần chuyển giao (Supervisor → Worker → Supervisor) là 1 vòng LLM call bổ sung — cần cân nhắc chi phí thực tế.
+1 Agent (ReAct loop):        Task → [Think-Act]×N → Answer
+                              N lời gọi LLM
+
+Multi-Agent (Hierarchical):  Task → Supervisor → Worker → Supervisor
+                              → Worker → Supervisor → Answer
+                              2N+ lời gọi LLM (thêm mỗi lượt Supervisor)
+Đánh đổi: Chi phí vs Khả năng kiểm soát
+Multi-agent tốn thêm token cho các lượt Supervisor quyết định routing — đổi lại hệ thống dễ debug, dễ mở rộng, và mỗi agent có system prompt gọn hơn nhiều. Đây là lý do cần đo Cost & Latency (Bài 5) khi so sánh kiến trúc.
+
+--- Slide 33 ---
+PHẦN 2 · STATE DESIGN
+Nguyên tắc thiết kế Shared State tốt
+MODULE II · MULTI-AGENT
+33
+NÊN
+Field rõ ràng cho từng mục đích (task, notes, next_agent).
+
+Worker chỉ ghi vào field của mình, không ghi đè field khác.
+
+Dùng Annotated[list, add_messages] cho lịch sử tích luỹ.
+TRÁNH
+1 field "data: dict" chung chung chứa mọi thứ — khó biết Worker nào ghi gì.
+
+Worker đọc/ghi field của Worker khác — phá vỡ tính độc lập.
+
+Không giới hạn kích thước research_notes — dễ context rot (Bài 3) khi tích luỹ quá nhiều vòng.
+
+--- Slide 34 ---
+PHẦN 3 · DEBUG
+Debug Multi-Agent: Áp dụng Observability (Bài 5)
+MODULE II · MULTI-AGENT
+34
+Trace multi-agent phức tạp hơn 1 agent đơn — cần biết thêm "Supervisor đã route đi đâu" ở mỗi vòng.
+Trace: run_id=xyz789, task="Tóm tắt xu hướng AI Agent VN 2026"
+
+├─ supervisor  → next_agent="researcher"
+├─ researcher  → tool: search_web(...) → notes cập nhật
+├─ supervisor  → next_agent="researcher"   ← round 2, cần thêm info
+├─ researcher  → tool: search_web(...) → notes cập nhật
+├─ supervisor  → next_agent="writer"
+├─ writer      → report hoàn chỉnh
+└─ supervisor  → next_agent="done"
+Ghi nhớ
+LangSmith/LangFuse hiển thị đúng cấu trúc này dạng cây — mỗi lượt Supervisor là 1 node riêng biệt, dễ thấy pattern lặp lại bất thường.
+
+--- Slide 35 ---
+PHẦN 3 · VÍ DỤ THỰC TẾ
+Ví dụ Production: Hệ thống hỗ trợ Pháp lý Đa Domain
+MODULE II · MULTI-AGENT
+35
+Áp dụng cả 3 phần đã học vào 1 bài toán thực tế cụ thể.
+Bài toán
+Chatbot pháp lý xử lý câu hỏi về: Luật Doanh nghiệp, Luật Lao động, Luật Thuế — mỗi domain có thuật ngữ và tài liệu riêng.
+
+1 agent ôm cả 3 domain → system prompt khổng lồ, dễ nhầm lẫn thuật ngữ giữa các luật.
+Giải pháp Multi-Agent
+Pattern: Hierarchical.
+Supervisor: phân loại câu hỏi thuộc domain nào.
+3 Worker chuyên biệt: mỗi Worker có RAG riêng (Module I) cho đúng bộ luật.
+
+Framework: LangGraph — cần kiểm soát chặt vì đây là domain có rủi ro pháp lý cao.
+
+--- Slide 36 ---
+PHẦN 3 · LỘ TRÌNH
+Lộ trình: Từ 1 Agent đến Multi-Agent Production
+MODULE II · MULTI-AGENT
+36
+1
+1 Agent
+Bắt đầu đơn giản. Áp dụng Bài 4 (tool selection) trước khi nghĩ đến multi-agent.
+→
+2
+Đo & Phát hiện
+System prompt phình to? Tool > 15-20? Model nhầm domain? → dấu hiệu cần chia.
+→
+3
+Chọn Pattern
+Dựa trên cấu trúc task: Sequential/Hierarchical/Collaborative/Swarm.
+→
+4
+Prototype
+LangGraph với 2 Worker đơn giản (như Hands-on) trước khi mở rộng.
+→
+5
+Production
+Thêm Observability (Bài 5), giới hạn vòng lặp, cost tracking.
+Ghi nhớ
+Không bắt đầu từ multi-agent — bắt đầu từ 1 agent tốt, rồi chia khi thực sự cần.
+
+--- Slide 37 ---
+TỔNG KẾT
+Tóm tắt bài học
+MODULE II · MULTI-AGENT
+37
+Thông điệp cốt lõi
+Multi-agent không phải "nhiều model hơn" — mà là cách TỔ CHỨC trách nhiệm để mỗi agent đơn giản, dễ kiểm soát, và dễ debug hơn 1 agent ôm hết.
+
+--- Slide 38 ---
+HỎI & ĐÁP
+Q & A
+Câu hỏi về Patterns, Framework Comparison, hay Hands-on đều hoan nghênh.
+MODULE II · MULTI-AGENT
+38
+
+--- Slide 39 ---
+MOCK INTERVIEW · PATTERNS
+Câu hỏi phỏng vấn — Multi-Agent Patterns
+MODULE II · MULTI-AGENT
+39
+Q1
+So sánh Sequential và Hierarchical. Cho 1 ví dụ bài toán cụ thể phù hợp với từng pattern.
+Q2
+Vì sao trong Hierarchical, Worker không giao tiếp trực tiếp với nhau mà phải qua Supervisor? Ưu nhược điểm của ràng buộc này?
+Q3
+Thiết kế hệ thống customer service đa domain (sales, support, billing). Pattern nào phù hợp nhất? Vì sao không chọn Hierarchical?
+Q4
+Collaborative pattern có độ phức tạp giao tiếp cao nhất. Khi nào sự đánh đổi này đáng giá so với Sequential đơn giản hơn?
+Q5
+1 agent với 30 tools đang hoạt động kém. Bạn thiết kế lại thành multi-agent thế nào? Chọn pattern nào và vì sao?
+
+--- Slide 40 ---
+MOCK INTERVIEW · HANDS-ON
+Câu hỏi phỏng vấn — LangGraph Multi-Agent Implementation
+MODULE II · MULTI-AGENT
+41
+Q1
+Trong ví dụ Supervisor-Researcher-Writer, giải thích vì sao cả Researcher và Writer đều có edge quay lại Supervisor thay vì đi thẳng đến END.
+Q2
+route_supervisor() trả về END nếu next_agent không phải 'researcher' hay 'writer'. Điều gì xảy ra nếu LLM trả về 'done' nhưng có lỗi chính tả thành 'don'?
+Q3
+recursion_limit=10 nhưng task thực tế cần 15 vòng Supervisor-Worker mới xong. Bạn xử lý thế nào — tăng limit hay redesign logic?
+Q4
+Thêm 1 Worker thứ 3 (Reviewer) vào hệ thống Supervisor-Researcher-Writer. Mô tả thay đổi cần thiết ở SUPERVISOR_PROMPT, state, và graph edges.
+Q5
+Research_notes trong state tích luỹ vô hạn qua nhiều vòng Researcher. Với task dài, điều này có gây context rot (Bài 3) không? Cách xử lý?

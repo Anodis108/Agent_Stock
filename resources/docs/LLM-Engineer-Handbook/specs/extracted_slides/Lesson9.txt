@@ -1,0 +1,625 @@
+--- Slide 1 ---
+L L M  E n g i n e e r  2 0 2 6
+What Is an
+AI Agent?
+Từ pipeline cố định đến hệ thống tự quyết định: core components, system prompt, agent paradigms, 
+và landscape 2026.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I  · A I  AG ENT S 02
+01 Phân biệt Agent vs Pipeline
+Hiểu khác biệt cốt lõi: ai quyết định bước tiếp theo — 
+code cố định hay LLM?
+02 Nắm 4 Core Components
+LLM Brain, T ools, Memory, Planning Loop — và vai trò 
+từng thành phần.
+03 Cấu trúc System Prompt
+Lắp ráp system prompt từ 6 tầng, tách AGENTS.md / 
+SOUL.md cho agent cá nhân hoá.
+04 So sánh 3 Agent Paradigms
+Reflex, Planning, ReAct — biết khi nào dùng paradigm 
+nào cho task cụ thể.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I  · A I  AG ENT S 03
+PH Ầ N  1 Định nghĩa & Sự tiến hoá Agent là gì, khác pipeline thế nào, timeline 2020 –2026
+PH Ầ N  2 Core Components LLM Brain, T ools, Memory, Planning Loop
+PH Ầ N  3 System Prompt 6 tầng cấu trúc, AGENTS.md vs SOUL.md
+PH Ầ N  4 Agent Paradigms Reflex, Planning, ReAct — so sánh
+PH Ầ N  5 Landscape 2026 Frameworks, MCP protocol, A2A
+
+--- Slide 4 ---
+01
+Định nghĩa & Sự tiến hoá
+Agent là gì, khác gì pipeline, lịch sử phát triển
+MODUL E I I  · A I  AG ENT S 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  Đ Ị N H  N G H Ĩ A
+Agent là gì?
+MODUL E I I  · A I  AG ENT S 05
+Một AI Agent là hệ thống dùng LLM làm bộ não trung tâm để TỰ QUYẾT ĐỊNH chuỗi hành động cần thực hiện nhằm đạt mục tiêu — thay vì đi theo luồng 
+cố định do lập trình viên viết sẵn.
+Pipeline cố định (RAG Module I)
+Lập trình viên định nghĩa trước: retrieve → generate.
+Số bước cố định.
+LLM không có quyền quyết định.
+Agent
+LLM tự quyết định: cần tool nào, gọi mấy lần, khi nào dừng.
+Số bước động, phụ thuộc kết quả trung gian.
+Có thể quan sát lỗi và thử cách khác.
+Quyền tự quyết là khác biệt cốt lõi.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  R A N H  G I Ớ I
+RAG có phải Agent không?
+MODUL E I I  · A I  AG ENT S 06
+RAG cơ bản: KHÔNG phải agent
+Retrieve → Generate — luồng cố định, không có quyền tự quyết 
+định. Code hardcode mỗi bước.
+Agentic RAG (Module I Bài 6): CÓ tính agent
+Model tự quyết định: có cần retrieve? chunks có tốt? cần web search 
+không? Đã có decision points.
+Ranh giới nằm ở đâu?
+Quyền tự quyết định hành động tiếp theo. Nếu LLM chỉ generate text từ input cố định → không phải agent. Nếu LLM quyết định "g ọi tool A hay B, 
+gọi mấy lần, khi nào dừng" → agent.
+Đây là spectrum, không phải binary: chatbot đơn giản → RAG → Agentic RAG → Full Agent.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  T I M E L I N E
+Sự tiến hoá: 2020 → 2026
+MODUL E I I  · A I  AG ENT S 07
+Năm Milestone Đặc điểm
+2020–2022 Prompt Engineering 1 lời gọi, output cố định, không có tool
+2023 ReAct, Chain-of-Thought Reasoning + Action, đầu tiên kết hợp suy luận và hành động
+2024 Function Calling chuẩn hoá LangChain, AutoGPT — framework đầu tiên
+2025 Graph-based Orchestration LangGraph, CrewAI, OpenAI Agents SDK
+2026 Protocol chuẩn hoá MCP, A2A — agent giao tiếp chuẩn với tool và nhau
+Xu hướng
+Từ "gọi LLM 1 lần" → "agent tự quyết chuỗi hành động" → "nhiều agent phối hợp qua protocol chuẩn". Module này dạy từ bước 2 t rở đi.
+
+--- Slide 8 ---
+02
+Core Components
+4 thành phần cấu thành mọi Agent
+MODUL E I I  · A I  AG ENT S 08
+
+--- Slide 9 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+4 Thành phần của mọi Agent
+MODUL E I I  · A I  AG ENT S 09
+Mọi agent, dù dùng framework nào, đều gồm 4 thành phần cốt lõi.
+LLM Brain
+Bộ não — reasoning, ra quyết định, chọn hành động tiếp theo.
+Ví dụ: GPT-4o, Claude, Gemini.
+Tools
+Cầu nối với thế giới bên ngoài — agent HÀ̀ NH ĐỘNG được nhờ tools.
+Ví dụ: web search, database, code execution, RAG retrieval.
+Memory
+Giữ ngữ cảnh qua nhiều bước / nhiều session.
+Ví dụ: conversation history, vector store, scratchpad.
+Planning Loop
+Vòng lặp: Observe → Think → Act → Observe...
+Quyết định khi nào dừng.
+Ví dụ: ReAct loop, task decomposition.
+
+--- Slide 10 ---
+P H Ầ N  2  ·  C H I  T I Ế T
+LLM Brain: Bộ não quyết định
+MODUL E I I  · A I  AG ENT S 10
+– Nhận observation (kết quả tool, user message) → suy luận → chọn 
+action tiếp theo.
+– Không phải LLM nào cũng là brain tốt — cần model mạnh về function 
+calling và reasoning.
+– Các model "flagship" thường làm brain tốt nhất.
+– Model nhỏ (GPT -4o-mini, Haiku) có thể làm brain cho task đơn giản — 
+cân nhắc cost vs capability.
+Decision: chọn LLM nào?
+Task đơn giản (1–2 tool, logic rõ ràng):
+→ GPT-4o-mini hoặc Claude Haiku
+Task phức tạp (nhiều tool, reasoning dài):
+→ GPT-4o hoặc Claude Sonnet
+Task cực phức tạp (multi -step reasoning, ambiguous):
+→ GPT-5.x full hoặc Claude Opus
+Luôn test: chạy cùng task trên 2 –3 model, so sánh chất lượng quyết 
+định.
+
+--- Slide 11 ---
+P H Ầ N  2  ·  C H I  T I Ế T
+Tools: Agent hành động được nhờ Tools
+MODUL E I I  · A I  AG ENT S 11
+Loại tool Ví dụ Tác dụng
+Information retrieval Web search, RAG, DB query Lấy thông tin agent chưa biết
+Action / Side effect Send email, create file, API call Thay đổi thế giới bên ngoài
+Computation Code execution, calculator Tính toán chính xác hơn LLM
+Communication Gọi agent khác (A2A) Phối hợp với agent chuyên biệt
+Ghi nhớ quan trọng
+Agent không có tool = chatbot. Chỉ trò chuyện, không hành động được.
+Tool có side effect cần guardrail: "Luôn xác nhận trước khi xoá dữ liệu". Bài 4 sẽ đi sâu vào Tool Design và MCP.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  C H I  T I Ế T
+Memory: Ngữ cảnh qua nhiều bước
+MODUL E I I  · A I  AG ENT S 12
+Short-term Memory
+Conversation history trong 1 session.
+Scratchpad: ghi chú tạm trong quá trình xử lý.
+Mất khi session kết thúc.
+Long-term Memory
+Vector store lưu knowledge qua nhiều session.
+User preferences, learned facts.
+Persist giữa các conversations.
+Planning Loop: Observe → Think → Act
+Vòng lặp cốt lõi: agent quan sát kết quả (observation), suy nghĩ bước tiếp (thought), thực hiện hành động (action), rồi quan sát kết quả mới → lặp 
+lại cho đến khi đạt mục tiêu hoặc hết số bước cho phép.
+Đây là cơ chế biến LLM từ "trả lời 1 lần" thành "giải quyết vấn đề nhiều bước".
+
+--- Slide 13 ---
+P H Ầ N  2  ·  T H I Ế U  G Ì ?
+Thiếu 1 thành phần = Giới hạn
+MODUL E I I  · A I  AG ENT S 13
+Thiếu Kết quả Ví dụ
+Không có Tools Chỉ trò chuyện, không hành động được Chatbot thuần
+Không có Memory Không nhớ context trước, mỗi lần bắt đầu lại từ đầu Stateless API call
+Không có Planning Loop Automation cố định, không phải agent thực sự Script gọi tool theo thứ tự cố định
+Không có LLM Brain Rule engine, không có reasoning If-else automation
+Spectrum, không phải binary
+Không cần đủ cả 4 mới "xứng đáng" gọi là agent. Nhưng thiếu thành phần nào → giới hạn tương ứng. Agent mạnh nhất có đủ cả 4: Brain + Tools + 
+Memory + Planning Loop.
+
+--- Slide 14 ---
+03
+System Prompt
+6 tầng cấu trúc, AGENTS.md vs SOUL.md
+MODUL E I I  · A I  AG ENT S 14
+
+--- Slide 15 ---
+P H Ầ N  3  ·  T Ổ N G  Q U A N
+System Prompt: Cấu hình "LLM Brain"
+MODUL E I I  · A I  AG ENT S 15
+System prompt là nơi cấu hình brain — agent càng phức tạp, system prompt càng cần lắp ráp có cấu trúc thay vì viết tay 1 đoạn vă n dài.
+Tầng Trả lời câu hỏi Ví dụ
+Identity Agent là ai? "Bạn là trợ lý kỹ thuật cấp cao chuyên về..."
+Constraints Luôn/không bao giờ làm gì? "Không thực thi lệnh phá huỷ dữ liệu chưa xác nhận"
+Capabilities Có tool gì? Mô tả + schema các tool khả dụng
+Context Môi trường hiện tại? Thư mục làm việc, trạng thái git, thời gian
+Behavior Cư xử thế nào? Tone, độ dài phản hồi, phong cách
+Knowledge Kiến thức chuyên biệt? Skill instructions, memory liên quan
+
+--- Slide 16 ---
+P H Ầ N  3  ·  L Ắ P  R Á P
+Lắp ráp System Prompt: Không viết 1 khối
+MODUL E I I  · A I  AG ENT S 16
+def assemble_system_prompt(agent_config, task, environment):
+    sections = []
+    # Luôn có
+    sections.append(agent_config["identity"])
+    sections.append(agent_config["constraints"])
+    # Động, chọn tools theo task hiện tại
+    sections.append(
+        format_tools(
+            select_tools(task,
+                agent_config["tools"])))
+    # Động, theo runtime
+    sections.append(
+        format_environment(environment))
+    if agent_config.get("soul"):
+        sections.append(agent_config["soul"])
+    return "\n\n".join(sections)
+Vì sao lắp ráp?
+Maintain được. Customize theo task. Không 
+lãng phí token cho tool/context không cần.
+Anti-pattern
+Nhồi tất cả (50 tools + toàn bộ history + 200 
+skills) vào 1 chuỗi → không maintain, lãng 
+phí token.
+
+--- Slide 17 ---
+P H Ầ N  3  ·  T Á C H  F I L E
+AGENTS.md vs SOUL.md
+MODUL E I I  · A I  AG ENT S 17
+Với agent cá nhân hoá (dùng lâu dài, nhớ user qua nhiều session), tách system prompt thành 2 file riêng biệt.
+# AGENTS.md (vận hành - dev sở hữu)
+## Quy tắc công cụ
+- Dùng `search_vietnamese_news`
+  cho câu hỏi thời sự
+- Luôn xác nhận trước khi gọi
+  tool có side effect
+# SOUL.md (tính cách - user tuỳ chỉnh)
+## Phong cách giao tiếp
+- Trả lời ngắn gọn,
+  đi thẳng vào trọng tâm
+- Dùng ví dụ cụ thể thay vì
+  giải thích trừu tượng
+Lợi ích
+User đổi tông giọng (SOUL.md) mà không phá logic vận hành (AGENTS.md). Developer thêm tool/quy tắc mà không ảnh hưởng tính cá ch user đã 
+tuỳ chỉnh. Chỉ cần tách khi agent thực sự cá nhân hoá lâu dài.
+
+--- Slide 18 ---
+04
+Agent Paradigms
+Reflex, Planning, ReAct — 3 cách tiếp cận
+MODUL E I I  · A I  AG ENT S 18
+
+--- Slide 19 ---
+P H Ầ N  4  ·  R E F L E X
+Reflex Agent: Phản xạ trực tiếp
+MODUL E I I  · A I  AG ENT S 19
+Phản ứng trực tiếp với input hiện tại, không có bộ nhớ về quá khứ, không lập kế hoạch nhiều bước.
+def reflex_agent(user_input: str) -> str:
+    # Map input → action, không suy luận
+    if "thời tiết" in user_input:
+        return get_weather()
+    if "giá vàng" in user_input:
+        return get_gold_price()
+    return llm_respond(user_input)
+Đặc điểm
+1 bước duy nhất.
+Không nhớ quá khứ.
+Không lập kế hoạch.
+Phù hợp: FAQ bot, simple lookup, task 1 
+bước không cần context.
+Giới hạn
+Không thể xử lý task phức tạp cần nhiều bước, cần nhớ kết quả trung gian, hoặc cần phối hợp nhiều tool.
+
+--- Slide 20 ---
+P H Ầ N  4  ·  P L A N N I N G
+Planning Agent: Lập kế hoạch trước
+MODUL E I I  · A I  AG ENT S 20
+Trước khi hành động, agent lập kế hoạch TOÀN BỘ các bước cần làm, rồi thực thi theo kế hoạch.
+PLAN_PROMPT = """Nhiệm vụ: {task}
+Hãy lập kế hoạch các bước cần thực hiện.
+Trả về danh sách bước theo thứ tự."""
+# LLM trả về:
+# 1. Tìm kiếm thông tin về công ty X
+# 2. Tổng hợp báo cáo tài chính
+# 3. So sánh với đối thủ cạnh tranh
+# 4. Viết báo cáo tổng hợp
+Đặc điểm
+Lập kế hoạch TRƯỚC KHI chạy.
+Có thể điều chỉnh khi gặp lỗi.
+Phù hợp: task nhiều bước, biết trước cấu 
+trúc, các bước tương đối độc lập.
+Giới hạn
+Không phù hợp khi mỗi bước phụ thuộc kết quả bước trước — vì lập kế hoạch trước khi có kết quả.
+
+--- Slide 21 ---
+P H Ầ N  4  ·  R E A C T
+ReAct: Reasoning + Acting
+MODUL E I I  · A I  AG ENT S 21
+Xen kẽ Thought → Action → Observation — mỗi bước phụ thuộc kết quả trước, không lập kế hoạch toàn bộ.
+Thought: Cần biết giá cổ phiếu VNM hôm nay.
+Action:  get_stock_price("VNM")
+Observation: VNM: 68,500 VND (+1.2%)
+Thought: Đã có giá. Giờ cần vốn hoá thị trường.
+Action:  get_market_cap("VNM")
+Observation: Vốn hoá: 142,000 tỷ VND
+Thought: Đã đủ thông tin để trả lời.
+Final Answer: Cổ phiếu VNM giao dịch ở mức
+  68,500 VND (+1.2%), vốn hoá 142,000 tỷ...
+
+--- Slide 22 ---
+P H Ầ N  4  ·  R E A C T
+ReAct: Implementation
+MODUL E I I  · A I  AG ENT S 22
+REACT_SYSTEM = """Giải quyết task bằng Thought/Action/Observation.
+Sau mỗi Observation, quyết định: cần Action tiếp, hay Final Answer."""
+def react_loop(task, tools, max_steps=6):
+    msgs = [{"role":"system", "content":REACT_SYSTEM},
+            {"role":"user","content":task}]
+    for step in range(max_steps):
+        resp = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=msgs, tools=tools["schema"])
+        msg = resp.choices[0].message
+        if msg.tool_calls:
+            msgs.append(msg)
+            for call in msg.tool_calls:
+                result = tools["execute"](call)
+                msgs.append({"role":"tool",
+                    "tool_call_id":call.id,
+                    "content":str(result)})
+        else:
+            return msg.content  # Final Answer
+    return "Vượt quá số bước."
+
+--- Slide 23 ---
+P H Ầ N  4  ·  S O  S Á N H
+So sánh 3 Paradigms
+MODUL E I I  · A I  AG ENT S 23
+Paradigm Bộ nhớ nhiều bước? Lập kế hoạch trước? Phù hợp
+Reflex Không Không Task 1 bước đơn giản
+Planning Có Có, toàn bộ Task nhiều bước, biết trước cấu trúc
+ReAct Có Không, từng bước Task phụ thuộc kết quả trung gian
+Trong thực tế
+ReAct là paradigm phổ biến nhất cho agent thực tế — cân bằng giữa tính linh hoạt và khả năng kiểm soát. LangGraph (Bài 2) sẽ imp lement ReAct 
+loop bằng state graph.
+Planning agent phù hợp cho research tasks (Capstone). Reflex agent phù hợp cho simple tool dispatch.
+
+--- Slide 24 ---
+05
+Landscape 2026
+Frameworks, MCP , A2A
+MODUL E I I  · A I  AG ENT S 24
+
+--- Slide 25 ---
+P H Ầ N  5  ·  F R A M E W O R K S
+So sánh Agent Frameworks
+MODUL E I I  · A I  AG ENT S 25
+Framework Điểm mạnh Điểm yếu Dùng khi
+LangGraph Kiểm soát chi tiết state/flow Đường cong học tập Custom logic, production
+CrewAI API cấp cao, dễ setup Ít linh hoạt Prototype nhanh, team agents
+AutoGen Multi-agent conversation Ít structured Research, agent hội thoại
+OpenAI Agents SDK Tích hợp OpenAI, đơn giản Gắn hệ sinh thái OpenAI Dự án OpenAI -only
+Vì sao Module này chọn LangGraph?
+LangGraph biểu diễn agent như state graph tường minh — mỗi node, edge, điều kiện rẽ nhánh đều là code kiểm soát hoàn toàn. Debug , test, mở 
+rộng multi-agent dễ hơn framework "hộp đen" cấp cao.
+
+--- Slide 26 ---
+P H Ầ N  5  ·  M C P
+MCP: Model Context Protocol
+MODUL E I I  · A I  AG ENT S 26
+MCP là chuẩn mở (Anthropic khởi xướng) để kết nối agent với tools/data sources thống nhất — thay vì mỗi tool cần integration riê ng.
+Trước MCP: N × M vấn đề
+3 agents × 5 tools = 15 integrations.
+Mỗi tool cần code riêng cho mỗi agent. Thêm 1 tool mới → sửa N 
+agents. Thêm 1 agent mới → viết M integrations.
+Với MCP: N + M
+3 agents + 5 tools = 8 integrations.
+Mỗi tool expose MCP Server 1 lần. Mỗi agent implement MCP Client 1 
+lần. Thêm 1 tool → chỉ viết 1 MCP Server.
+Trong Module này
+MCP sẽ được đào sâu ở Bài 4 (chuẩn giao tiếp, cách viết Server/Client). Phần này chỉ giới thiệu vị trí trong landscape: MCP g iải quyết bài toán N ×M 
+integration thành N+M.
+
+--- Slide 27 ---
+P H Ầ N  5  ·  A 2 A
+A2A: Agent-to-Agent Protocol
+MODUL E I I  · A I  AG ENT S 27
+MCP: Agent 
+  Tool
+Chuẩn hoá cách agent giao tiếp với tool/data source. Agent gọi tool, 
+tool trả kết quả.
+A2A: Agent 
+  Agent
+Chuẩn hoá cách agent giao tiếp với agent khác. Agent delegate task, 
+nhận kết quả từ agent chuyên biệt.
+Landscape 2026: MCP + A2A
+MCP giải quyết agent 
+  tool. A2A giải quyết agent 
+  agent. Cả hai bổ sung nhau cho hệ sinh thái multi -agent phức tạp.
+A2A liên quan trực tiếp đến Multi -Agent Systems (Bài 6) nhưng nằm ngoài phạm vi chi tiết của module này — chỉ nhắc đến ở đây để định vị trong 
+bức tranh chung.
+
+--- Slide 28 ---
+P H Ầ N  1  ·  V Í  D Ụ
+Ví dụ Agent trong thực tế
+MODUL E I I  · A I  AG ENT S 28
+Coding Agent
+Claude Code, GitHub Copilot Agent, Cursor.
+Đọc code → phân tích lỗi → sửa → chạy test 
+→ sửa tiếp nếu test fail.
+ReAct loop trên codebase.
+Research Agent
+Deep Research (Gemini, ChatGPT).
+Nhận câu hỏi → search web → đọc papers 
+→ tổng hợp → viết report.
+Planning + ReAct kết hợp.
+Customer Support Agent
+Chatbot tra cứu đơn hàng, quy trình hoàn 
+tiền.
+Nhận query → lookup CRM → tra policy → 
+trả lời hoặc escalate.
+Reflex + simple routing.
+Điểm chung
+Cả 3 đều có: LLM Brain (reasoning), T ools (code exec / web search / CRM lookup), Memory (conversation context), Planning Loop  (quyết định bước 
+tiếp).
+Khác nhau ở paradigm (Reflex vs Planning vs ReAct) và độ phức tạp của tool set.
+
+--- Slide 29 ---
+P H Ầ N  2  ·  F U N C T I O N  C A L L I N G
+Function Calling: Cơ chế cho Tools
+MODUL E I I  · A I  AG ENT S 29
+Function calling là cách LLM "gọi tool" — model output JSON mô tả tool cần gọi + arguments, code thực thi và trả kết quả về.
+1
+User query
+"Giá VNM hôm nay?"
+→
+2
+LLM → tool call
+get_stock_price
+{"ticker": "VNM"} →
+3
+Code thực thi
+Gọi API thật → "68,500 VND"
+→
+4
+LLM → final answer
+"VNM đang giao dịch ở mức 
+68,500 VND"
+LLM không gọi tool trực tiếp
+LLM chỉ OUTPUT JSON mô tả muốn gọi gì. Code của bạn nhận JSON đó, gọi function thật, rồi gửi kết quả ngược lại LLM. LLM không  có quyền truy 
+cập internet hay database — chỉ có quyền "yêu cầu".
+
+--- Slide 30 ---
+P H Ầ N  2  ·  L O O P
+Planning Loop: Observe → Think → Act
+MODUL E I I  · A I  AG ENT S 30
+Vòng lặp cốt lõi biến LLM từ "trả lời 1 lần" thành "giải quyết vấn đề nhiều bước".
+Observe
+Nhận tool result, user message, error
+Think
+Suy luận, chọn action tiếp
+Act
+Gọi tool hoặc trả Final Answer
+Dừng khi nào?
+LLM quyết định "đã đủ info" → output Final Answer thay vì tool call. Hoặc: đạt max_steps (safety limit). Hoặc: gặp error khôn g thể recover.
+
+--- Slide 31 ---
+P H Ầ N  4  ·  D E C I S I O N
+Khi nào KHÔNG nên dùng Agent?
+MODUL E I I  · A I  AG ENT S 31
+– Task hoàn toàn deterministic — cùng input luôn cho cùng output. Dùng 
+code thường.
+– Latency cực kỹ (< 100ms) — agent loop thêm 2 –5 LLM calls, tối thiểu 1 –3 
+giây.
+– Không cần reasoning — task là transform data, ETL, batch processing. 
+Script nhanh hơn.
+– Budget cực thấp — mỗi agent step = 1 LLM call = cost. 5 steps = 5 × cost 
+so với 1 call.
+– Không chấp nhận non -determinism — agent có thể chọn path khác nhau 
+mỗi lần chạy.
+Quy tắc
+Agent mạnh nhất khi:
+— Task cần reasoning nhiều bước
+— Không biết trước cần bao nhiêu bước
+— Cần phản ứng với kết quả trung gian
+— Cần phối hợp nhiều tools
+Nếu task đơn giản, xác định → đừng dùng agent. Over -engineering 
+agent cho simple task = chậm hơn, đắt hơn, khó debug hơn.
+
+--- Slide 32 ---
+P H Ầ N  4  ·  F A I L U R E S
+Agent Failure Modes: Khi nào Agent hỏng?
+MODUL E I I  · A I  AG ENT S 32
+Failure Biểu hiện Cách phòng
+Infinite loop Agent gọi tool lặp lại vô hạn max_steps limit + loop detection
+Wrong tool Chọn tool sai cho task Tool schema rõ ràng, ít ambiguity
+Hallucinated args Bịa arguments không tồn tại Schema validation + type checking
+Goal drift Bắt đầu làm đúng, drift sang task khác System prompt constraints rõ
+Premature stop Dừng quá sớm khi chưa hoàn thành Prompt: "chỉ dừng khi đạt mục tiêu"
+Tất cả đều có thể xảy ra
+Agent không deterministic — cùng input có thể cho behavior khác nhau. Cần guardrails (max_steps, tool validation, output check) + monitoring 
+(trace mỗi step) + fallback (escalate khi stuck).
+
+--- Slide 33 ---
+P H Ầ N  5  ·  M C P
+MCP: Kiến trúc Client-Server
+MODUL E I I  · A I  AG ENT S 33
+MCP chuẩn hoá giao tiếp qua Client -Server model. Agent chỉ cần implement Client 1 lần, mọi MCP Server đều dùng được.
+Agent (MCP Client) MCP Protocol
+MCP Server: Filesystem
+MCP Server: Database
+MCP Server: Web Search
+3 primitives của MCP
+Tools: functions agent có thể gọi (search, query, create file).
+Resources: data sources agent có thể đọc (file content, DB records).
+Prompts: prompt templates server cung cấp cho agent.
+Bài 4 sẽ đào sâu cách viết MCP Server và Client.
+
+--- Slide 34 ---
+P H Ầ N  5  ·  W O R K F L O W
+Workflow phát triển Agent
+MODUL E I I  · A I  AG ENT S 34
+1
+Define scope
+Agent làm gì, có tool 
+gì, giới hạn ở đâu. →
+2
+System prompt
+6 tầng: identity, 
+constraints, tools, 
+context, behavior, 
+knowledge.
+→
+3
+Choose paradigm
+Reflex (simple), 
+Planning (structured), 
+ReAct (adaptive).
+→
+4
+Implement + Test
+LangGraph state graph 
++ unit test từng tool + 
+integration test loop.
+→
+5
+Monitor + Iterate
+Trace, eval, handle 
+failure modes, tune 
+prompt.
+Từ bài sau
+Bài 2 sẽ implement ReAct agent hoàn chỉnh bằng LangGraph: state definition, node functions, conditional edges, tool integrati on, human-in-the-
+loop.
+Nền tảng khái niệm từ bài này (components, paradigms, prompt structure) sẽ được áp dụng trực tiếp.
+
+--- Slide 35 ---
+T Ổ N G  K Ế T
+Decision Framework: Cần xây gì?
+MODUL E I I  · A I  AG ENT S 35
+Task 1 bước, input → output
+→ Reflex Agent
+Đơn giản nhất. FAQ bot, lookup, simple 
+dispatch.
+Task nhiều bước, biết cấu trúc
+→ Planning Agent
+Lập kế hoạch toàn bộ trước. Research, 
+report generation.
+Task phụ thuộc kết quả trung gian
+→ ReAct Agent
+Từng bước một. Debug, multi -hop QA, 
+exploration.
+Từ bài sau
+Bài 2: LangGraph — implement ReAct agent bằng state graph, function calling, human -in-the-loop.
+Bài 3: Memory — conversation memory, long -term memory, user personalization.
+Bài 4: Tool Design — MCP protocol, viết MCP Server/Client, tool schema design.
+Bài 5: Agent Evaluation — đánh giá agent theo trajectory, task completion.
+Bài 6: Multi -Agent Systems — nhiều agent phối hợp.
+
+--- Slide 36 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I  · A I  AG ENT S 36
+Khái niệm Ghi nhớ
+Agent vs Pipeline Ai quyết định bước tiếp: code cố định hay LLM?
+Core components Brain + Tools + Memory + Planning Loop
+System prompt Lắp ráp 6 tầng, lọc theo task, không viết 1 khối
+AGENTS.md / SOUL.md Tách "làm gì" (vận hành) khỏi "là ai" (tính cách)
+Reflex 1 bước, không nhớ, không lập kế hoạch
+Planning Lập kế hoạch toàn bộ trước rồi thực thi
+ReAct Thought → Action → Observation, lặp lại
+MCP Chuẩn hoá agent 
+  tool, N×M thành N+M
+
+--- Slide 37 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Agent, Core Components, System Prompt, Paradigms, hay Landscape đều hoan nghênh.
+MODUL E I I  · A I  AG ENT S 37
+
+--- Slide 38 ---
+M O C K  I N T E R V I E W  ·  K H Á I  N I Ệ M
+Câu hỏi phỏng vấn — Agent vs Pipeline
+MODUL E I I  · A I  AG ENT S 38
+Q1 Phân biệt AI agent và RAG pipeline cố định. Ranh giới nằm ở đâu? Agentic RAG thuộc phía nào?
+Q2 Nêu 4 core components của một agent. Nếu thiếu Tools, agent giới hạn thế nào? Nếu thiếu Memory thì sao?
+Q3 System prompt cần 6 tầng. Vì sao lắp ráp từ nhiều phần thay vì viết 1 đoạn dài? Anti -pattern khi không làm vậy?
+Q4 AGENTS.md và SOUL.md tách gì khỏi gì? Khi nào cần tách, khi nào 1 file đủ?
+Q5 Một chatbot có LLM + Memory nhưng không có Tools — có phải agent không? Giải thích.
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  P A R A D I G M S
+Câu hỏi phỏng vấn — Agent Paradigms
+MODUL E I I  · A I  AG ENT S 39
+Q1 So sánh Reflex, Planning, và ReAct agent. Cho 1 ví dụ task cụ thể phù hợp với từng paradigm.
+Q2 ReAct loop xen kẽ Thought/Action/Observation. Vì sao cần max_steps? Điều gì xảy ra nếu không giới hạn?
+Q3 Planning agent lập kế hoạch toàn bộ trước khi thực thi. Khi nào điều này là ưu điểm, khi nào là nhược điểm?
+Q4 Thiết kế agent tra cứu giá cổ phiếu và viết báo cáo. Bạn chọn paradigm nào và vì sao?
+Q5 ReAct agent gọi tool 5 lần mà vẫn chưa tìm được thông tin cần thiết. Agent nên làm gì ở bước thứ 6?
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  L A N D S C A P E
+Câu hỏi phỏng vấn — Frameworks & Protocols
+MODUL E I I  · A I  AG ENT S 40
+Q1 So sánh LangGraph, CrewAI, và OpenAI Agents SDK. Với dự án production cần custom logic phức tạp, bạn chọn cái nào?
+Q2 MCP giải quyết bài toán gì? Giải thích N ×M problem và cách MCP biến thành N+M.
+Q3 MCP là agent 
+  tool, A2A là agent 
+  agent. Cho ví dụ cụ thể khi nào cần A2A thay vì chỉ MCP.
+Q4 Vì sao Module này chọn LangGraph làm mặc định thay vì framework cấp cao hơn như CrewAI?
+Q5 Năm 2026, agent landscape thay đổi nhanh. Bạn sẽ học framework nào và giải thích chiến lược học tập.

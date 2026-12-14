@@ -1,0 +1,658 @@
+--- Slide 1 ---
+L L M  E n g i n e e r  2 0 2 6
+Agentic RAG
+Từ RAG pipeline cố định sang RAG có khả năng tự quyết định: khi nào retrieve, khi nào fallback, khi 
+nào retry.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+A GEN TI C RA G 02
+01 Hiểu giới hạn RAG truyền thống
+Nắm được 4 vấn đề cốt lõi: always retrieves, no 
+quality check, single -hop, no fallback.
+02 Áp dụng Self-RAG
+Hiểu 3 reflection tokens (retrieve necessity, chunk 
+relevance, answer faithfulness) và cách triển khai.
+03 Xây dựng CRAG với LangGraph
+Implement Corrective RAG: grade chunks, fallback to 
+web search, retry loop — dùng LangGraph 
+orchestration.
+04 Decompose câu hỏi phức tạp
+Chia câu hỏi multi -hop thành sub -queries, retrieve 
+riêng từng phần, rồi tổng hợp câu trả lời.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+A GEN TI C RA G 03
+P H ẦN 1 RAG Truyền thống vs Agentic Giới hạn pipeline cố định, khái niệm agentic
+P H ẦN 2 Self-RAG 3 reflection tokens: retrieve, relevance, faithfulness
+P H ẦN 3 Corrective RAG (CRAG) Grading chunks, web search fallback, LangGraph
+P H ẦN 4 Query Decomposition Multi-hop retrieval, chia câu hỏi phức tạp
+P H ẦN 5 LangGraph Orchestration State, Nodes, Edges, Conditional routing
+
+--- Slide 4 ---
+01
+RAG Pipeline vs Agentic
+Pipeline cố định vs pipeline có khả năng quyết định
+A GEN TI C RA G 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  Ô N  L Ạ I
+RAG Truyền thống: Pipeline cố định
+A GEN TI C RA G 05
+RAG truyền thống là pipeline tuyến tính: LUÔN retrieve → LUÔN generate. Không có bước nào kiểm tra chất lượng hay quyết định làm gì tiếp.
+1
+Query
+Câu hỏi người dùng — bất kể 
+câu gì
+→
+2
+Retrieve
+LUÔN search vector DB — kể 
+cả khi không cần
+→
+3
+Augment
+LUÔN nhét chunks vào prompt 
+— kể cả khi irrelevant
+→
+4
+Generate
+LUÔN trả lời — kể cả khi không 
+có thông tin
+Hoạt động tốt khi
+Corpus đủ tốt và đầy đủ cho mọi câu hỏi. Query đơn giản, single -hop. Không cần fallback hay quality check. Đây là baseline — đủ cho 70% use 
+cases.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  G I Ớ I  H Ạ N
+4 Giới hạn của RAG Truyền thống
+A GEN TI C RA G 06
+Vấn đề Mô tả Ví dụ
+Always retrieves Retrieve kể cả khi không cần "2 + 2 = ?" vẫn search vector DB
+No quality check Không kiểm tra chunks có relevant không Trả về nonsense nếu DB không có thông tin
+Single-hop Không thể chain nhiều retrieval steps Câu hỏi cần info từ 2 tài liệu khác nhau
+No fallback Không có plan B khi không tìm được Hallucinate thay vì từ chối hoặc tìm nguồn khác
+Câu hỏi đặt ra
+Nếu pipeline có thể TỰ QUYẾT ĐỊNH: khi nào cần retrieve? chunks có tốt không? answer đáng tin không? — sẽ giải quyết hết 4 vấn đ ề trên.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  K H Á I  N I Ệ M
+Agentic RAG: RAG có khả năng quyết định
+A GEN TI C RA G 07
+Agentic RAG thêm các điểm quyết định (decision points) vào pipeline — model tự đánh giá và chọn hành động phù hợp ở mỗi bước.
+RAG Truyền thống
+Query → Retrieve → Generate
+Không có điểm quyết định. Pipeline chạy giống nhau cho mọi câu 
+hỏi. Đơn giản nhưng không thích ứng.
+Agentic RAG
+Query → CÓ CẦN retrieve? → Chunks CÓ TỐT? → Answer CÓ ĐÁNG 
+TIN? → Nếu không: RETRY / FALLBACK / TỪ CHỐI
+Có decision points. Thích ứng theo từng query.
+Các pattern Agentic RAG trong bài này
+Self-RAG: 3 reflection tokens tự đánh giá. CRAG: grade chunks + fallback to web search. Query Decomposition: chia câu hỏi phức t ạp thành sub -
+queries. LangGraph: orchestration framework để xây dựng các pattern trên.
+
+--- Slide 8 ---
+P H Ầ N  1  ·  S O  S Á N H
+RAG Truyền thống vs Agentic RAG
+A GEN TI C RA G 08
+RAG Truyền thống — pipeline tuyến tính:
+Query → Retrieve → Augment → Generate → Answer
+Agentic RAG — với decision points:
+Query → Cần retrieve? → Retrieve → Chunks tốt? → Generate → Tin cậy?
+Generate trực tiếp
+Không
+Web Search
+Kém
+Retry / Từ chối
+Không
+Mỗi hình thoi là một decision point
+Model tự đánh giá và chọn nhánh phù hợp — thay vì chạy thẳng từ đầu đến cuối bất kể kết quả.
+Cần
+retrieve?
+Chunks 
+tốt?
+→
+→
+→
+Tin cậy?
+
+--- Slide 9 ---
+02
+Self-RAG
+3 Reflection Tokens — Model tự đánh giá ở mỗi bước
+A GEN TI C RA G 09
+
+--- Slide 10 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+Self-RAG: Model tự phản ánh qua Reflection Tokens
+A GEN TI C RA G 10
+Self-RAG (Asai et al., 2023) thêm "reflection tokens" vào quá trình generation — model tự đánh giá ở mỗi bước và quyết định hành động tiếp theo.
+1
+Retrieve?
+Có cần tìm kiếm tài liệu không? Hay trả lời 
+trực tiếp? →
+2
+Relevant?
+Chunk vừa retrieve có liên quan đến câu hỏi 
+không? →
+3
+Faithful?
+Câu trả lời có bám sát tài liệu không? Có bịa 
+không?
+Ý tưởng cốt lõi
+Thay vì pipeline cố định, model được train để tự output reflection tokens đánh giá chất lượng ở mỗi bước. Nếu chất lượng kém → chuyển nhánh 
+khác (skip chunk, retry, từ chối).
+
+--- Slide 11 ---
+P H Ầ N  2  ·  R E F L E C T I O N  1
+Retrieve Necessity: Có cần tìm kiếm không?
+A GEN TI C RA G 11
+Không phải câu hỏi nào cũng cần retrieve — model nên tự quyết định.
+Token: [Retrieve] / [No Retrieve]
+"Công ty TNHH có thể có bao nhiêu thành viên?"     → [Retrieve]   # cần tìm luật
+"Tổng của 5 và 3 là bao nhiêu?"                     → [No Retrieve] # tự trả lời
+"Xin chào, hôm nay bạn thế nào?"                    → [No Retrieve] # không cần KB
+[Retrieve] → tìm kiếm
+Câu hỏi cần kiến thức domain (pháp lý, y tế, nội bộ) → bắt buộc 
+retrieve từ knowledge base.
+[No Retrieve] → trả lời trực tiếp
+Câu hỏi phổ thông, tính toán, chit -chat → model tự trả lời mà không 
+cần tìm kiếm — tiết kiệm latency.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  R E F L E C T I O N  2
+Chunk Relevance: Chunk có liên quan không?
+A GEN TI C RA G 12
+Sau khi retrieve, model đánh giá từng chunk — chỉ giữ lại chunks relevant, loại bỏ noise.
+Token: [Relevant] / [Irrelevant]
+Query: "Điều kiện thành lập công ty TNHH"
+Chunk 1: "Điều 14. Công ty TNHH có từ 2 đến 50..."   → [Relevant]
+Chunk 2: "Giá cổ phiếu VNM tăng 2% hôm nay"          → [Irrelevant] → LOẠI BỎ
+Chunk 3: "Điều 46. Thành viên góp vốn..."             → [Relevant]
+Vì sao quan trọng?
+RAG truyền thống nhét TẤT CẢ top -k chunks vào prompt — kể cả irrelevant. Chunks noise làm LLM bị "lạc" và tăng risk hallucinatio n. Self-RAG loại 
+noise TRƯỚC khi generate.
+
+--- Slide 13 ---
+P H Ầ N  2  ·  R E F L E C T I O N  3
+Answer Faithfulness: Câu trả lời có đáng tin?
+A GEN TI C RA G 13
+Sau khi generate, model tự đánh giá câu trả lời có thực sự dựa trên tài liệu không — hay đang bịa.
+Token: [Fully supported] / [Partially supported] / [No support]
+Fully supported:     Toàn bộ answer có trong tài liệu → tin cậy
+Partially supported: Một phần có, một phần model suy luận → cảnh báo
+No support:          Answer không dựa trên tài liệu nào → RETRY hoặc TỪ CHỐI
+Khi [Fully supported]
+Trả lời cho user kèm trích dẫn nguồn. Confidence = high.
+Khi [No support]
+KHÔNG trả lời bừa. Retry với query khác, hoặc nói rõ "Không tìm thấy 
+thông tin trong tài liệu" — tốt hơn nhiều so với hallucinate.
+
+--- Slide 14 ---
+P H Ầ N  2  ·  W O R K F L O W
+Self-RAG: T oàn bộ workflow
+A GEN TI C RA G 14
+User Query Retrieve?
+Yes
+Retrieve Chunks Relevant?
+GenerateFaithful?
+Yes
+Final Answer
+No
+No
+Retry / Abstain
+Yes
+Skip Chunk
+Implement trong thực tế
+• Regex
+• Dùng LLM call (GPT -4o-mini) để đánh giá retrieve necessity, chunk relevance, và answer faithfulness.
+• Train model riêng cho reflection tokens
+No
+
+--- Slide 15 ---
+P H Ầ N  2  ·  T R I Ể N  K H A I
+Self-RAG: Triển khai bằng LLM-as-Judge
+A GEN TI C RA G 15
+Bài báo gốc train model riêng cho reflection tokens — nhưng trong thực tế, dùng LLM call để đánh giá đơn giản và hiệu quả hơn.
+def should_retrieve(question: str) -> bool:
+"""Reflection 1: Có cần retrieve không?"""
+resp = client.chat.completions.create(
+model="gpt-4o-mini", temperature=0,
+response_format={"type": "json_object"},
+messages=[{"role": "user", "content": f"""
+Câu hỏi sau có cần TÌM KIẾM tài liệu để trả lời không?
+Trả về JSON: {{"needs_retrieval": true/false}}
+Câu hỏi: {question}"""}]
+)
+return json.loads(resp.choices[0].message.content)
+.get("needs_retrieval", True)
+Chi phí
+~100ms + ~$0.0001 per reflection call (GPT -4o-mini). 3 reflection calls ≈ $0.0003 thêm per query — chấp nhận được cho production .
+
+--- Slide 16 ---
+03
+Corrective RAG
+Grade chunks, fallback to web search, retry loop
+A GEN TI C RA G 16
+
+--- Slide 17 ---
+P H Ầ N  3  ·  T Ổ N G  Q U A N
+CRAG: Phiên bản thực tế của Self-RAG
+A GEN TI C RA G 17
+CRAG (Yan et al., 2024) tập trung vào 1 vấn đề cụ thể: kiểm tra chất lượng retrieved chunks và có plan B khi corpus nội bộ kh ông đủ.
+1
+Retrieve
+Tìm chunks từ vector DB như 
+RAG thường →
+2
+Grade
+LLM đánh giá từng chunk: 
+relevant hay không? →
+3
+Decide
+All relevant → generate. 
+Mixed → refine + web search. 
+All irrelevant → web search 
+only.
+→
+4
+Generate
+Trả lời từ chunks đã qua 
+quality check
+Vì sao CRAG phổ biến nhất?
+Đơn giản hơn Self -RAG (không cần reflection tokens phức tạp). Giải quyết vấn đề thực tế nhất: corpus không đầy đủ → cần fallback . Dễ implement 
+với LangGraph.
+
+--- Slide 18 ---
+P H Ầ N  3  ·  W O R K F L O W
+CRAG: Workflow chi tiết
+A GEN TI C RA G 18
+
+--- Slide 19 ---
+P H Ầ N  3  ·  G R A D I N G
+CRAG: Grade Chunks bằng LLM
+A GEN TI C RA G 19
+from openai import OpenAI
+import json
+client = OpenAI()
+def grade_chunk(question: str, chunk: str) -> bool:
+"""LLM đánh giá chunk có relevant với question không"""
+response = client.chat.completions.create(
+model="gpt-4o-mini",
+temperature=0,
+response_format={"type": "json_object"},
+messages=[{"role": "user", "content": f"""
+Đánh giá tài liệu có LIÊN QUAN đến câu hỏi không.
+Trả về JSON: {{"relevant": true/false}}
+Câu hỏi: {question}
+Tài liệu: {chunk}"""}]
+)
+result = json.loads(response.choices[0].message.content)
+return result.get("relevant", False)
+
+--- Slide 20 ---
+P H Ầ N  3  ·  F A L L B A C K
+CRAG: Decision Logic & Web Search Fallback
+A GEN TI C RA G 20
+import requests
+def crag_pipeline(question: str, retriever, top_k=5):
+# 1. Retrieve
+chunks = retriever.query(question, n_results=top_k)
+# 2. Grade each chunk
+relevant = [c for c in chunks if grade_chunk(question, c)]
+all_irrelevant = len(relevant) == 0
+has_irrelevant = len(relevant) < len(chunks)
+# 3. Decide: fallback to web search?
+if all_irrelevant:
+web_results = web_search(question)    # Tavily, Serper...
+context = web_results
+elif has_irrelevant:
+web_results = web_search(question)
+context = relevant + web_results      # Kết hợp cả hai
+else:
+context = relevant                    # Đủ tốt rồi
+# 4. Generate
+return generate_answer(question, context)
+
+--- Slide 21 ---
+P H Ầ N  3  ·  P R O D U C T I O N
+CRAG: Lưu ý khi đưa vào Production
+A GEN TI C RA G 21
+Grading Cost
+Grade từng chunk = 1 LLM call. T op-5 
+chunks = 5 calls.
+Optimize: batch grade (gom 5 chunks vào 1 
+prompt), dùng model nhỏ (GPT -4o-mini), 
+hoặc dùng cross -encoder thay LLM cho 
+grading (nhanh hơn, rẻ hơn).
+Web Search Quality
+Web results có thể không đáng tin — cần 
+grade web results như grade vector DB 
+chunks.
+Giới hạn nguồn: chỉ cho phép web search từ 
+trusted domains (gov.vn, 
+thuvienphapluat.vn).
+Log: luôn ghi lại khi nào fallback xảy ra.
+Latency Budget
+Basic RAG: ~1s
+CRAG: ~2–3s (thêm grading + possible web 
+search)
+Cách giảm:
+— Batch grade calls
+— Cache web search results
+— Async grade (grade parallel)
+— Chỉ grade top-3 thay vì top-5
+
+--- Slide 22 ---
+04
+Query Decomposition
+Multi-hop retrieval — chia câu hỏi phức tạp
+A GEN TI C RA G 22
+
+--- Slide 23 ---
+P H Ầ N  4  ·  V Ấ N  Đ Ề
+Khi nào cần Query Decomposition?
+A GEN TI C RA G 23
+Câu hỏi phức tạp cần thông tin từ nhiều nguồn hoặc nhiều bước suy luận — single retrieval không đủ.
+"So sánh điều kiện thành lập công ty TNHH và công ty cổ phần
+theo luật 2020, và cho biết loại nào phù hợp hơn cho startup
+công nghệ?"
+Một query retrieval không đủ vì
+Cần info về TNHH (Điều 14, 46...) + info về cổ phần (Điều 110...) + so sánh + đánh giá phù hợp.
+Một vector search chỉ trả về chunks liên quan đến 1 trong 2 loại — hoặc trả về chunks chung chung không đủ chi tiết.
+Giải pháp: chia thành sub -queries, retrieve riêng từng phần, rồi tổng hợp.
+
+--- Slide 24 ---
+P H Ầ N  4  ·  C Á C H  L À M
+Decompose: Chia câu hỏi thành sub-queries
+A GEN TI C RA G 24
+# Câu hỏi gốc:
+"So sánh điều kiện thành lập TNHH và cổ phần theo luật 2020?"
+# Sau khi decompose:
+Sub-query 1: "Điều kiện thành lập công ty TNHH theo luật 2020"
+Sub-query 2: "Điều kiện thành lập công ty cổ phần theo luật 2020"
+Sub-query 3: [Synthesis] So sánh hai loại và đưa ra khuyến nghị
+1
+Decompose
+LLM chia câu hỏi gốc thành 2 –
+4 sub-queries độc lập.
+→
+2
+Retrieve riêng
+Mỗi sub-query retrieve riêng 
+→ chunks chuyên biệt hơn.
+→
+3
+Deduplicate
+Loại bỏ chunks trùng lặp giữa 
+các kết quả.
+→
+4
+Synthesize
+LLM tổng hợp tất cả chunks → 
+trả lời câu hỏi gốc.
+
+--- Slide 25 ---
+P H Ầ N  4  ·  C O D E
+Multi-hop RAG: Implementation
+A GEN TI C RA G 25
+def decompose_query(question: str) -> list[str]:
+response = client.chat.completions.create(
+model="gpt-4o-mini", temperature=0,
+response_format={"type": "json_object"},
+messages=[{"role": "user", "content": f"""
+Chia câu hỏi phức tạp sau thành 2-4 sub-questions đơn giản.
+Mỗi sub-question phải trả lời độc lập được.
+Câu hỏi: {question}
+Trả về JSON: {{"sub_questions": ["câu 1", ...]}}"""}]
+)
+return json.loads(response.choices[0].message.content)
+def multi_hop_rag(question: str) -> str:
+subs = decompose_query(question)["sub_questions"]
+all_chunks = []
+for sub_q in subs:
+chunks = collection.query(query_texts=[sub_q], n_results=5)
+all_chunks.extend(chunks["documents"][0])
+unique = list(set(all_chunks))   # Deduplicate
+return generate_answer(question, unique)
+
+--- Slide 26 ---
+05
+LangGraph Orchestration
+State, Nodes, Edges — xây dựng agentic workflows
+A GEN TI C RA G 26
+
+--- Slide 27 ---
+P H Ầ N  5  ·  T Ổ N G  Q U A N
+LangGraph: Orchestration cho Agentic RAG
+A GEN TI C RA G 27
+LangGraph cho phép xây dựng stateful multi -step workflows cho LLM — quản lý state, routing, retry loop, và conditional branching .
+State
+TypedDict chứa toàn bộ thông tin workflow: 
+question, documents, generation, 
+iterations...
+Mỗi node nhận state và trả về partial 
+update — LangGraph merge tự động.
+Nodes
+Functions nhận state → trả về dict update.
+Mỗi node là 1 bước: retrieve, grade, 
+generate, web_search...
+Không có side effects — pure function.
+Edges
+Kết nối các nodes.
+Static edge: luôn đi A → B.
+Conditional edge: router function quyết 
+định đi đâu dựa trên state.
+
+--- Slide 28 ---
+P H Ầ N  5  ·  S T A T E
+Định nghĩa State cho CRAG
+A GEN TI C RA G 28
+from typing import TypedDict
+from langgraph.graph import StateGraph, END
+class CRAGState(TypedDict):
+question: str            # Câu hỏi gốc
+documents: list          # Retrieved chunks
+relevant_docs: list      # Chunks đã qua grading
+web_search_needed: bool  # Có cần fallback?
+generation: str          # Câu trả lời cuối
+iterations: int          # Đếm số lần retry
+Immutable pattern
+Nodes không sửa state trực tiếp — trả về 
+dict với fields cần update. LangGraph merge 
+vào state.
+iterations
+Đếm số lần retry để tránh infinite loop. 
+MAX_RETRIES = 3 là giá trị an toàn.
+
+--- Slide 29 ---
+P H Ầ N  5  ·  N O D E S
+Định nghĩa Nodes cho CRAG
+A GEN TI C RA G 29
+def retrieve(state: CRAGState) -> dict:
+results = collection.query(
+query_texts=[state["question"]], n_results=5)
+return {"documents": results["documents"][0]}
+def grade_documents(state: CRAGState) -> dict:
+relevant = [d for d in state["documents"]
+if grade_chunk(state["question"], d)]
+return {
+"relevant_docs": relevant,
+"web_search_needed": len(relevant) < len(state["documents"])
+}
+def web_search_node(state: CRAGState) -> dict:
+web_results = tavily_search(state["question"])
+return {"relevant_docs": state["relevant_docs"] + web_results}
+def generate(state: CRAGState) -> dict:
+context = "\n\n".join(state["relevant_docs"])
+answer = generate_answer(state["question"], context)
+return {"generation": answer,
+"iterations": state.get("iterations", 0) + 1}
+
+--- Slide 30 ---
+P H Ầ N  5  ·  G R A P H
+Build Graph: Nối Nodes với Edges
+A GEN TI C RA G 30
+def route_after_grading(state: CRAGState) -> str:
+if state["web_search_needed"]:
+return "web_search"
+return "generate"
+# Build graph
+workflow = StateGraph(CRAGState)
+workflow.add_node("retrieve", retrieve)
+workflow.add_node("grade", grade_documents)
+workflow.add_node("web_search", web_search_node)
+workflow.add_node("generate", generate)
+workflow.set_entry_point("retrieve")
+workflow.add_edge("retrieve", "grade")
+workflow.add_conditional_edges(
+"grade", route_after_grading,
+{"web_search": "web_search", "generate": "generate"})
+workflow.add_edge("web_search", "generate")
+workflow.add_edge("generate", END)
+app = workflow.compile()
+
+--- Slide 31 ---
+P H Ầ N  5  ·  R E T R Y
+Thêm Retry Loop: Kiểm tra chất lượng answer
+A GEN TI C RA G 31
+MAX_RETRIES = 3
+def check_answer_quality(state: CRAGState) -> str:
+"""Router: answer đủ tốt hay cần retry?"""
+if state["iterations"] >= MAX_RETRIES:
+return "end"   # Tránh infinite loop
+if is_faithful(state["generation"],
+state["relevant_docs"]):
+return "end"   # Answer tốt rồi
+return "retrieve"  # Retry với rewritten query
+# Thêm conditional edge từ generate
+workflow.add_conditional_edges(
+"generate", check_answer_quality,
+{"end": END, "retrieve": "retrieve"})
+Retry pattern
+Generate → kiểm tra faithfulness → nếu 
+chưa tốt → retrieve lại (có thể với rewritten 
+query) → generate lại.
+MAX_RETRIES = 3
+Bắt buộc có giới hạn — tránh infinite loop 
+khi corpus thực sự không có thông tin. Sau 3 
+lần → trả lời "không tìm thấy".
+
+--- Slide 32 ---
+P H Ầ N  5  ·  C H Ạ Y
+Chạy CRAG Graph
+A GEN TI C RA G 32
+# Compile và chạy
+app = workflow.compile()
+result = app.invoke({
+"question": "Luật DN 2020 quy định gì về TNHH?",
+"iterations": 0,
+})
+print(result["generation"])
+Output
+result chứa toàn bộ final state: question, 
+documents, relevant_docs, generation, 
+iterations.
+Có thể inspect từng field để debug.
+LangGraph vs Code thuần
+Code thuần (if/else) hoạt động cho CRAG đơn giản. LangGraph tỏa sáng khi workflow phức tạp hơn: nhiều nhánh, retry loops, par allel execution, 
+streaming, checkpointing, human -in-the-loop. 
+Đây là framework, không phải abstraction — nó manage execution flow, không wrap LLM/DB calls.
+
+--- Slide 33 ---
+T Ổ N G  K Ế T
+Kết hợp các Patterns
+A GEN TI C RA G 33
+Các pattern không loại trừ lẫn nhau — có thể kết hợp tuỳ use case.
+CRAG + Query Decomposition
+Decompose câu hỏi phức tạp → retrieve riêng từng sub -query → 
+grade chunks → fallback web search nếu cần → synthesize.
+Phù hợp: chatbot pháp lý xử lý câu hỏi so sánh.
+Self-RAG + CRAG
+Retrieve necessity check (Self -RAG) → nếu cần: retrieve + grade + 
+fallback (CRAG) → faithfulness check (Self -RAG).
+Phù hợp: assistant đa năng vừa chat vừa tra cứu.
+CRAG + Retry + Human -in-the-loop
+CRAG với retry loop (max 3 lần). Nếu sau 3 lần answer vẫn low confidence → chuyển sang human agent thay vì trả lời bừa.
+Phù hợp: customer support cho tài chính, y tế nơi sai là không chấp nhận được. LangGraph hỗ trợ human -in-the-loop native.
+
+--- Slide 34 ---
+T Ổ N G  K Ế T
+Đánh giá Agentic RAG: Metrics mới cần theo dõi
+A GEN TI C RA G 34
+Metric Đo gì Vì sao quan trọng
+Retrieval Skip Rate % queries không cần retrieve Quá cao → model lười tìm. Quá thấp → không cần Self -RAG
+Grading Accuracy Grade relevance có đúng không Sai → loại chunk tốt hoặc giữ chunk xấu
+Fallback Rate % queries phải fallback web search Quá cao → corpus thiếu nghiêm trọng, cần bổ sung
+Retry Rate % queries cần retry Quá cao → generation hoặc retrieval có vấn đề hệ thống
+End-to-end Latency Thời gian từ query → answer Agentic chậm hơn basic — cần monitor
+Dashboard
+Production cần dashboard theo dõi các metrics trên theo thời gian — phát hiện sớm khi corpus cần cập nhật (fallback rate tăng) h oặc grading 
+prompt cần tune (grading accuracy giảm).
+
+--- Slide 35 ---
+T Ổ N G  K Ế T
+Chọn RAG Pattern phù hợp
+A GEN TI C RA G 35
+Pattern Phù hợp khi Độ phức tạp
+Basic RAG Query đơn giản, corpus đủ tốt và đầy đủ Thấp
+CRAG Corpus không đầy đủ, cần fallback to web search Trung bình
+Self-RAG Cần kiểm soát từng bước: retrieve necessity, relevance, faithfulness Cao
+Query Decomposition Câu hỏi phức tạp cần info từ nhiều nguồn Trung bình
+Multi-hop Câu hỏi cần chain nhiều bước suy luận nối tiếp Cao
+Nguyên tắc
+Luôn bắt đầu với Basic RAG, đo lường chất lượng (RAGAS), sau đó thêm complexity khi cần. CRAG là bước nâng cấp phổ biến nhất — đơn giản, hiệu 
+quả, giải quyết vấn đề thực tế nhất (corpus không đủ).
+
+--- Slide 36 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+A GEN TI C RA G 36
+Khái niệm Key Points
+RAG Truyền thống Pipeline cố định: luôn retrieve → generate. Đủ cho 70% use cases
+Agentic RAG Thêm decision points: có cần retrieve? chunks tốt? answer tin cậy?
+Self-RAG 3 reflection tokens tự đánh giá ở mỗi bước. Phức tạp nhất
+CRAG Grade chunks + web search fallback. Phổ biến nhất, practical nhất
+Query Decomposition Chia câu hỏi phức tạp → sub -queries → retrieve riêng → tổng hợp
+LangGraph State + Nodes + Edges. Orchestration cho multi -step workflows
+Thông điệp cốt lõi
+Agentic RAG không thay thế Basic RAG — nó bổ sung khả năng quyết định cho những trường hợp Basic RAG không đủ tốt.
+
+--- Slide 37 ---
+H Ỏ I  &  Đ Á P
+Q & A
+A GEN TI C RA G 37
+
+--- Slide 38 ---
+M O C K  I N T E R V I E W  ·  S E L F - R A G  &  C R A G
+Câu hỏi phỏng vấn — Self-RAG & CRAG
+A GEN TI C RA G 38
+Q1 So sánh RAG truyền thống và Agentic RAG. Nêu 4 giới hạn cụ thể của RAG truyền thống và cách Agentic RAG giải quyết.
+Q2 Self-RAG có 3 loại reflection tokens. Giải thích từng loại và vì sao thứ tự đánh giá là retrieve → relevance → faithfulness.
+Q3 CRAG grade chunks rồi quyết định: all relevant / mixed / all irrelevant. Mỗi trường hợp xử lý khác nhau thế nào?
+Q4 Vì sao CRAG phổ biến hơn Self -RAG trong production? So sánh độ phức tạp, chi phí, và hiệu quả thực tế.
+Q5 RAG truyền thống luôn retrieve — đôi khi không cần. Thiết kế hệ thống tự quyết định khi nào cần retrieve và khi nào không.
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  Q U E R Y  D E C O M P O S I T I O N
+Câu hỏi phỏng vấn — Multi-hop & Decomposition
+A GEN TI C RA G 39
+Q1 Cho ví dụ câu hỏi mà single -hop RAG không thể trả lời tốt. Giải thích vì sao cần decompose và mô tả cách chia sub -queries.
+Q2 Query decomposition dùng LLM để chia câu hỏi. Nếu LLM chia sai (sub -queries không bao phủ câu hỏi gốc), bạn phát hiện và xử lý t hế nào?
+Q3 Sau khi retrieve cho từng sub -query, bạn có nhiều chunks có thể trùng lặp. Chiến lược deduplicate và merge context như thế nào?
+Q4 Multi-hop RAG tốn nhiều LLM calls hơn (decompose + nhiều retrieval + synthesis). Ước lượng latency và chi phí so với basic RAG.
+Q5 Thiết kế hệ thống RAG cho chatbot pháp lý hỗ trợ câu hỏi so sánh ("TNHH vs Cổ phần", "Luật 2014 vs 2020"). Mô tả pipeline end -to-end.
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  L A N G G R A P H  &  P R O D U C T I O N
+Câu hỏi phỏng vấn — LangGraph & Production
+A GEN TI C RA G 40
+Q1 LangGraph dùng State, Nodes, Edges. Giải thích từng concept và vì sao cần stateful workflow thay vì if/else thông thường.
+Q2 Thiết kế LangGraph cho CRAG với retry loop (max 3 lần). Vẽ graph: nodes nào, edges nào, conditional routing nào?
+Q3 Khi nào nên dùng Basic RAG, khi nào CRAG, khi nào Self -RAG? Đưa ra framework quyết định dựa trên use case cụ thể.
+Q4 CRAG fallback to web search khi corpus không đủ. Nhưng web results có thể không đáng tin. Bạn xử lý rủi ro này thế nào?
+Q5 Production system cần monitoring. Với Agentic RAG, bạn sẽ log và monitor những gì để debug khi chất lượng giảm?

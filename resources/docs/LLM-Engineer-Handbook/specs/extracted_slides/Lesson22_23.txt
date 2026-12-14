@@ -1,0 +1,839 @@
+--- Slide 1 ---
+L L M  E N G I N E E R  ·  M O D U L E  I I I
+CI/CD &
+Observability
+Tự động hoá deploy và vận hành LLM app ở production — eval gate, smoke test, rollback, tracing, 
+guardrails và incident response.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I I ·  PRODUCTI ON L LM OPS 2
+01
+CI/CD cho LLM khác gì
+Không retrain; thêm prompt lint + eval gate. CI chạy 
+bằng phút, không phải bằng giờ như MLOps.
+02
+Dựng pipeline GitHub Actions
+CI: lint → unit test → eval gate chặn merge. CD: build 
+→ deploy → smoke test → rollback tự động.
+03
+Ba tầng observability
+Trace, Metric, Log — mỗi tầng trả lời một loại câu hỏi. 
+Dashboard production, SLO và error budget.
+04
+Guardrails & Incident response
+Guardrails ở scale: latency, false positive, fail-
+open/closed. Bốn playbook xử lý sự cố.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I I ·  PRODUCTI ON L LM OPS 3
+P H Ầ N  1
+CI/CD Pipeline
+GitHub Actions · prompt lint · 
+unit test · eval gate · CD, smoke 
+test và rollback ba trục
+P H Ầ N  2
+Observability
+Ba tầng trace/metric/log · 
+sampling & PII · cost analytics · 
+dashboard production và SLO
+P H Ầ N  3
+Guardrails & 
+Incident
+Guardrails ở scale · fail-open vs 
+fail-closed · bốn playbook 
+incident response
+P H Ầ N  4
+Hands-on
+Dựng eval gate chặn deploy · 
+tracing + cost dashboard cho 
+Vietnamese RAG agent
+
+--- Slide 4 ---
+01
+CI/CD Pipeline
+GitHub Actions, prompt lint, eval gate, CD và rollback ba trục
+MODUL E I I I ·  PRODUCTI ON L LM OPS 4
+
+--- Slide 5 ---
+P H Ầ N  1 ·  V Ấ N  Đ Ề
+CI/CD cho LLM app khác gì?
+MODUL E I I I ·  PRODUCTI ON L LM OPS 5
+Pipeline phần mềm thông thường thiếu đúng hai thứ mà LLM app cần: prompt testing và eval gate.
+App thường
+Code → Unit / integration test → Build → Deploy → Smoke test.
+Không có khái niệm "chất lượng câu trả lời" — chỉ cần code đúng là 
+đủ.
+LLM app — thêm 2 khối
+Code + Prompt + Eval set → Prompt lint → Unit test tool/chain → 
+Eval gate (điểm không được tụt) → Build → Deploy → Smoke test 
+thật.
+Thứ gì đáng chặn merge?
+Prompt thiếu biến / sai cú pháp / version không hợp lệ → prompt lint.  ·  Tool trả sai schema, chain vỡ → unit test.  ·  Eval score tụt quá tolerance ở 
+tổng hoặc slice quan trọng → eval gate.  ·  Cost / latency trung bình tăng bất thường → guardrail metric trong eval report.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  G Ó C  N H Ì N  M L
+MLOps vs LLM app
+MODUL E I I I ·  PRODUCTI ON L LM OPS 6
+Vì sao LLM CI/CD nhẹ hơn MLOps ở một số mặt — và nặng hơn ở đúng một mặt: chất lượng câu trả lời.
+Khía cạnh MLOps LLM app tương ứng
+Data validation (schema, phân bố, thiếu giá trị) Validate golden set: case đủ trường, slice hợp lệ; validate tài liệu nguồn trước khi ingest
+Model validation (so metric với baseline trước khi 
+promote) Eval gate — so eval score với baseline, theo tổng và theo slice
+Training dài, tốn GPU Không có (trừ nhánh fine-tuning phụ) → CI chạy trên runner thường, tính bằng phút
+Continuous Training khi data drift Thường không cần — cải tiến = sửa prompt / RAG / eval set, không phải weights
+Model registry (weights + metadata) Prompt registry — prompt version + eval_score + owner + changelog
+Khi nào LLM app cần nhánh giống MLOps?
+Chỉ khi bạn thật sự fine -tune (LoRA). Lúc đó thêm một pipeline tách biệt: validate data → train → eval → register model, chạy thủ công hoặc theo 
+lịch — không nằm trên đường CI của mỗi PR, vì training tính bằng giờ và tốn GPU.
+
+--- Slide 7 ---
+P H Ầ N  1  ·  N Ề N  T Ả N G
+GitHub Actions: các khối cơ bản
+MODUL E I I I ·  PRODUCTI ON L LM OPS 7
+Module này dùng GitHub Actions làm nền tảng CI/CD xuyên suốt.
+Khái niệm Vai trò
+Workflow (.github/workflows/*.yml) Một quy trình tự động; nhiều workflow cho CI, CD, nightly
+Trigger (on:) pull_request · push (theo branch) · schedule (cron) · workflow_dispatch (chạy tay)
+Job Nhóm step chạy trên một runner; job có thể phụ thuộc nhau qua needs:
+Runner Máy chạy job — ubuntu-latest (GitHub-hosted) hoặc self-hosted khi cần GPU
+Secrets ${{ secrets.OPENAI_API_KEY }} — lưu ở repo/environment settings, không in ra log
+Cache (actions/cache) Cache ~/.cache/pip, .eval_cache → job nhanh hơn và rẻ hơn
+Environment production với protection rule (required reviewer) chặn trước bước deploy
+
+--- Slide 8 ---
+P H Ầ N  1  ·  C I
+Workflow CI: lint + unit test
+MODUL E I I I ·  PRODUCTI ON L LM OPS 8
+Khung CI tối thiểu: cài dependency → lint prompt → lint code → chạy unit test. concurrency huỷ run cũ khi push liên tục; cach e theo hashFiles giữ pip 
+khỏi cài lại từ đầu.
+# .github/workflows/ci.yml - khung CI
+name: ci
+on: { pull_request: { branches: [main] } }
+concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+lint-and-test:
+runs-on: ubuntu-latest
+steps:
+- uses: actions/checkout@v4
+- uses: actions/setup-python@v5
+with: { python-version: "3.12" }
+- uses: actions/cache@v4
+with: { path: ~/.cache/pip,
+key: pip-${{ hashFiles('requirements.txt') }} }
+- run: pip install -r requirements.txt -r requirements-dev.txt
+- run: python -m prompts.lint prompts/      # prompt lint
+- run: ruff check . && ruff format --check .
+- run: pytest tests/unit -q
+
+--- Slide 9 ---
+P H Ầ N  1 ·  P R O M P T  L I N T
+Prompt linting — bắt lỗi trước khi tốn tiền eval
+MODUL E I I I ·  PRODUCTI ON L LM OPS 9
+Prompt là code: nó cũng cần lint. Chạy trước eval để không đốt token cho một prompt hỏng cú pháp — lỗi phổ biến nhất là biến dùng trong template 
+nhưng chưa khai báo, gây KeyError lúc chạy production.
+# prompts/lint.py
+REQUIRED_META = {"name", "version", "model", "owner", "changelog"}
+MAX_TEMPLATE_CHARS = 12000
+def lint_file(path: str) -> list[str]:
+errs = []
+doc = yaml.safe_load(open(path, encoding="utf-8"))
+if REQUIRED_META - doc.keys():
+errs.append(f"{path}: thiếu metadata {REQUIRED_META - doc.keys()}")
+if not isinstance(doc.get("version"), int) or doc["version"] < 1:
+errs.append(f"{path}: version phải là số nguyên >= 1")
+tpl = doc.get("template", "")
+if len(tpl) > MAX_TEMPLATE_CHARS:
+errs.append(f"{path}: template quá dài ({len(tpl)} ký tự)")
+declared, used = set(doc.get("variables", [])), Template(tpl).get_identifiers()
+if used - declared:
+errs.append(f"{path}: biến dùng nhưng chưa khai báo: {used - declared}")
+return errs
+
+--- Slide 10 ---
+P H Ầ N  1  ·  U N I T  T E S T
+Unit test tool & chain
+MODUL E I I I ·  PRODUCTI ON L LM OPS 10
+Test deterministic — không gọi LLM thật (mock), chạy nhanh, luôn bật trên mọi PR.
+# tests/unit/test_tools.py
+def test_search_law_returns_schema():
+out = search_law.invoke({"query": "công ty TNHH"})
+assert isinstance(out, list)
+assert all({"article", "text", "score"} <= d.keys() for d in out)
+def test_answer_chain_handles_empty_context(monkeypatch):
+monkeypatch.setattr("src.rag.retrieve", lambda q: [])
+resp = answer_chain("câu hỏi ngoài phạm vi")
+assert "không tìm thấy" in resp.lower()   # không được bịa khi rỗng
+Test cái gì?
+Schema của tool, hành vi của chain ở biên (context rỗng, tool lỗi), routing 
+rẽ nhánh.
+Vì sao mock LLM?
+LLM thật thì chậm, tốn tiền, flaky. Mock giữ unit test chạy vài giây và luôn 
+cùng kết quả.
+
+--- Slide 11 ---
+P H Ầ N  1 ·  E V A L  G A T E  ( 1 / 2 )
+Eval gate: trigger, cache và chạy subset
+MODUL E I I I ·  PRODUCTI ON L LM OPS 11
+Gate chỉ chạy khi PR đụng vào prompt / RAG / agent / eval — đụng docs thì không cần đốt tiền eval.
+# .github/workflows/eval-gate.yml
+name: eval-gate
+on:
+pull_request:
+paths: ["prompts/**", "src/rag/**", "src/agent/**", "eval/**"]
+jobs:
+eval:
+runs-on: ubuntu-latest
+steps:
+- uses: actions/checkout@v4
+- uses: actions/setup-python@v5
+with: { python-version: "3.12" }
+- uses: actions/cache@v4
+with: { path: .eval_cache, key: eval-cache-${{ github.run_id }},
+restore-keys: eval-cache- }
+- run: pip install -r requirements.txt
+- name: Eval subset
+env: { OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }},
+EVAL_CACHE_DIR: .eval_cache }
+run: python -m eval.run --dataset eval/datasets/legal_qa/v3.yaml \
+--subset --report eval_report.md --json eval_report.json
+
+--- Slide 12 ---
+P H Ầ N  1  ·  E V A L  G A T E  ( 2 / 2 )
+Gate chặn merge, report comment lên PR
+MODUL E I I I ·  PRODUCTI ON L LM OPS 12
+Gate đọc eval_report.json và so với baseline; tụt quá tolerance thì exit 1 → check đỏ → không merge được.
+- name: Gate
+run: python -m eval.gate --run eval_report.json   # exit 1 => chặn merge
+- name: Comment report lên PR
+if: always()
+uses: actions/github-script@v7
+with:
+script: |
+const md = require('fs').readFileSync('eval_report.md', 'utf 8');
+github.rest.issues.createComment({ ...context.repo,
+issue_number: context.issue.number, body: md });
+Vì sao comment lên PR?
+Reviewer thấy ngay điểm số và slice nào tụt, thay vì phải mở log CI. if: 
+always() để report vẫn đăng khi gate đỏ.
+Branch protection
+Require check eval-gate / eval pass trước khi merge vào main. Gate đỏ mà 
+vẫn merge được thì gate chỉ là trang trí.
+
+--- Slide 13 ---
+P H Ầ N  1  ·  C H I  P H Í  C I
+Kiểm soát chi phí CI
+MODUL E I I I ·  PRODUCTI ON L LM OPS 13
+Eval trên mỗi PR rất dễ thành hoá đơn lớn. Năm kỹ thuật giữ CI vừa nhanh vừa rẻ.
+Kỹ thuật Chi tiết
+Subset thay full 20–40 case trên PR; full 100–300 case chạy nightly
+Cache LLM response Key (rendered_prompt, model, params) → chạy lại PR không tính tiền lần hai
+Judge model rẻ trên PR gpt-4o-mini cho subset; model mạnh chỉ dùng cho nightly
+paths: filter Bỏ eval nếu PR chỉ đụng docs/CSS — không đụng prompt hay RAG
+concurrency: cancel-in-progress Push liên tục lên cùng PR huỷ run cũ, chỉ run mới nhất chạy
+Nguyên tắc ngân sách
+Mỗi PR phải trả tiền cho eval — nên hãy trả ít nhất có thể mà vẫn chặn được hồi quy. Cache là đòn rẻ nhất: cùng một prompt đã ch ấm rồi thì không 
+chấm lại.
+
+--- Slide 14 ---
+P H Ầ N  1  ·  C D
+CD: build → deploy → smoke → rollback
+MODUL E I I I ·  PRODUCTI ON L LM OPS 14
+Merge vào main là điểm khởi đầu của CD. Smoke test thật là điều kiện để giữ tag mới.
+Merge main →
+ Build image
+tag = git SHA →
+ Push
+Artifact Registry →
+ Deploy
+VM pull + restart →
+ Smoke test
+/health + câu hỏi thật
+Smoke pass
+Lưu tag vừa deploy làm last -known-good:
+echo ${{ github.sha }} | sudo tee /var/run/llm -app.lkg
+Rollback chỉ có nghĩa khi bạn biết chính xác quay về đâu.
+Smoke fail
+Bước if: failure() chạy: pull image tag last -known-good → retag thành 
+latest → restart service. Người dùng không thấy downtime, chỉ thấy 
+bản cũ vẫn chạy.
+
+--- Slide 15 ---
+P H Ầ N  1 ·  C D  W O R K F L O W
+Workflow CD
+MODUL E I I I ·  PRODUCTI ON L LM OPS 15
+Xác thực bằng Workload Identity (OIDC) — không cần key file JSON trong secret.
+# .github/workflows/cd.yml
+name: cd
+on: { push: { branches: [main] } }
+jobs:
+deploy:
+runs-on: ubuntu-latest
+environment: production      # protection rule: required reviewer
+steps:
+- uses: actions/checkout@v4
+- uses: google-github-actions/auth@v2     # OIDC, không cần key file
+with: { workload_identity_provider: ${{ secrets.WIF_PROVIDER }},
+service_account: deployer@PROJECT.iam.gserviceaccount.com }
+- uses: google-github-actions/setup-gcloud@v2
+- name: Build & push
+run: |
+IMG=asia-southeast1-docker.pkg.dev/PROJECT/repo/llm-app
+docker build -t $IMG:${{ github.sha }} -t $IMG:latest . && \
+docker push $IMG:${{ github.sha }} && docker push $IMG:latest
+- name: Deploy + smoke + rollback
+run: bash /opt/llm-app/deploy.sh   # pull latest -> restart -> smoke;
+# smoke fail -> pull .lkg -> restart
+
+--- Slide 16 ---
+P H Ầ N  1  ·  S M O K E  T E S T
+Smoke test: kiểm tra thật sau deploy
+MODUL E I I I ·  PRODUCTI ON L LM OPS 16
+Không chỉ /health — phải hỏi một câu có đáp án biết trước, để bắt được lỗi chất lượng.
+# deploy/smoke.py
+def main(url: str):
+assert httpx.get(f"{url}/health", timeout= 10).json()["status"] == "ok"
+r = httpx.post(f"{url}/chat",
+json={"question": "Công ty TNHH có tối đa bao nhiêu thành viên?"},
+timeout=60)
+assert r.status_code == 200
+body = r.text
+assert "50" in body, f"Câu trả lời không như mong đợi: {body[: 200]}"
+print("smoke OK")
+Vì sao cần smoke thật?
+Build được, /health ok — nhưng RAG vẫn có thể sai vì thiếu index, sai env, 
+prompt không load.
+Chọn câu hỏi smoke
+Câu có đáp án xác định, đi qua đúng đường ống quan trọng nhất. Một 
+câu, không phải mười.
+
+--- Slide 17 ---
+P H Ầ N  1  ·  R O L L B A C K
+Rollback: ba trục độc lập
+MODUL E I I I ·  PRODUCTI ON L LM OPS 17
+Hồi quy có thể đến từ code, từ prompt, hoặc từ model. Mỗi trục có cách quay lui riêng.
+Đổi gì gây hồi quy Rollback thế nào
+Code / dependency Deploy lại image tag last-known-good — build lại và restart service
+Prompt Trỏ alias production về prompt version cũ. Nếu prompt load động thì không cần build lại; nếu git -
+based thì revert PR của production.txt
+Model / provider Đổi config model về giá trị cũ — nên là biến môi trường / secret, không hardcode trong image
+Ghi lại last-known-good sau mỗi smoke test pass
+echo ${{ github.sha }} | sudo tee /var/run/llm -app.lkg
+Rollback chỉ có nghĩa khi bạn biết chính xác quay về đâu — và biết rằng bản đó đã từng chạy tốt. Ba trục độc lập cũng có nghĩa: rollback prompt 
+không cần chờ build lại image.
+
+--- Slide 18 ---
+02
+Observability
+Ba tầng trace · metric · log, sampling, cost analytics và dashboard production
+MODUL E I I I ·  PRODUCTI ON L LM OPS 18
+
+--- Slide 19 ---
+P H Ầ N  2  ·  B A  T Ầ N G
+Ba tầng observability
+MODUL E I I I ·  PRODUCTI ON L LM OPS 19
+Thiếu tầng nào là mù ở đúng loại câu hỏi mà tầng đó trả lời.
+Trace
+Một request: mọi node, tool call, token, 
+latency.
+"Request này chậm/sai ở bước nào?"
+LangSmith · LangFuse · OTel + Jaeger
+Metric
+Tổng hợp theo thời gian: cost, p95, hit rate, 
+chất lượng.
+"Xu hướng cost / latency / chất lượng đang đi 
+đâu?"
+Prometheus + Grafana · Cloud Monitoring
+Log
+Sự kiện rời rạc: lỗi, guardrail trigger, fallback.
+"Chuyện gì xảy ra lúc 02:14? Bao nhiêu lần 
+fallback?"
+Cloud Logging · Loki · ELK
+Quy tắc
+Trace để debug MỘT CA · Metric để phát hiện XU HƯỚNG · Log để điều tra SỰ KIỆN. Ba tầng không thay thế nhau: dashboard toàn s ố tổng hợp không cho 
+biết request lúc 02:14 chậm ở span nào, còn trace lẻ không cho biết tuần này cost đi đâu.
+
+--- Slide 20 ---
+P H Ầ N  2  ·  S A M P L I N G
+Sampling: không trace 100%
+MODUL E I I I ·  PRODUCTI ON L LM OPS 20
+Ở volume cao, lưu mọi trace tốn tiền và chậm. Giữ 100% ca bất thường, lấy mẫu ca bình thường.
+Chiến lược Cách làm Dùng khi
+Head sampling Giữ ngẫu nhiên X% request ngay từ đầu Volume rất cao, chỉ cần bức tranh thống kê
+Tail sampling Buffer rồi giữ trace nếu: có lỗi, latency > p99, guardrail trigger, chi phí 
+cao
+Muốn giữ 100% ca "thú vị" mà không lưu hết ca bình 
+thường
+Luôn giữ Request bị đánh dấu: user báo lỗi, feedback âm Điều tra khiếu nại cụ thể
+def should_sample(ctx) -> bool:
+if ctx.error or ctx.latency_ms > P99 or ctx.guardrail_triggered:
+return True                     # tail: giữ ca bất thường
+return random.random() < 0.05       # head: 5% ca bình thường
+
+--- Slide 21 ---
+P H Ầ N  2  ·  P I I
+PII trong trace
+MODUL E I I I ·  PRODUCTI ON L LM OPS 21
+Trace chứa prompt + output → có thể chứa PII người dùng nhập. Xử lý trước khi gửi lên dịch vụ ngoài.
+Redact trước khi export
+Dùng Presidio hoặc regex tiếng Việt cho 
+SĐT, email, CCCD — chạy trong hook ngay 
+trước khi trace rời hệ thống.
+Hoặc self-host
+Self-host LangFuse để dữ liệu không rời hạ 
+tầng của bạn. Đánh đổi: bạn phải vận hành 
+nó.
+Retention ngắn cho nội dung
+14–30 ngày cho trace có nội dung; giữ 
+metric (không có nội dung) lâu hơn để xem 
+xu hướng dài hạn.
+Nguyên tắc
+Mọi thứ đi ra khỏi hạ tầng của bạn đều phải được coi là đã công khai. Redact ở tầng hook, không phải ở tầng dashboard — vì lúc đó dữ liệu đã rời 
+máy rồi.
+
+--- Slide 22 ---
+P H Ầ N  2  ·  C H I  P H Í  O B S
+Chi phí của chính observability
+MODUL E I I I ·  PRODUCTI ON L LM OPS 22
+Observability không miễn phí: trace đầy đủ và judge chấm hallucination đều là tiền thật.
+Hai khoản chi phí
+Lưu trữ trace đầy đủ (prompt + output, mọi span).
+Judge model chấm faithfulness / hallucination trên mẫu traffic.
+Cộng lại có thể thành một con số đáng kể so với chi phí inference.
+Ngân sách hoá
+Đặt trần: "observability ≤ X% chi phí inference".
+Vượt trần → giảm sampling, giảm tần suất chấm judge, giảm 
+retention.
+Đây là một quyết định kỹ thuật, không phải quyết định tài chính.
+Câu hỏi cần trả lời được
+Nếu sếp hỏi "observability tháng này tốn bao nhiêu và đổi lại được gì?" — bạn cần có con số. Đo chi phí observability như đo chi phí inference, và 
+gắn nó vào cùng dashboard.
+
+--- Slide 23 ---
+P H Ầ N  2  ·  C O S T  A N A L Y T I C S
+Cost analytics: tag đủ để cắt lát
+MODUL E I I I ·  PRODUCTI ON L LM OPS 23
+Một con số cost tổng không khoanh vùng được gì. Tag quyết định bạn có trả lời được "tốn ở đâu" hay không.
+metrics.emit("llm_cost_usd", cost, tags={
+"feature": feature,        # rag_answer, summarize, classify...
+"model": model,
+"cache": "hit" | "miss",
+"cascade": "cheap" | "escalated",
+"prompt_version": pv,
+})
+Tag Cắt lát được câu hỏi gì
+feature Feature nào đang ngốn tiền — và nó có xứng đáng không?
+model Đổi model có thực sự rẻ hơn sau khi tính cả retry và chất lượng?
+cache Cache hit rate tụt là nguyên nhân số một của cost spike — key có bị đổi không?
+cascade Bao nhiêu phần trăm request phải escalate lên model đắt?
+prompt_version Prompt version mới có làm context phình to hơn không?
+
+--- Slide 24 ---
+P H Ầ N  2  ·  L A T E N C Y
+Latency breakdown: request RAG chậm ở đâu?
+MODUL E I I I ·  PRODUCTI ON L LM OPS 24
+Trace phải tách được từng span — nếu chỉ có tổng thời gian thì không sửa được gì.
+Request →
+ Query rewrite
+~120ms →
+ Retrieval
+~80ms →
+ Rerank
+~150ms →
+ LLM generate
+~2400ms →
+ Output guardrail
+~90ms
+Thường phát hiện được gì?
+Rerank hoặc guardrail âm thầm cộng thêm 200 –400ms mà không ai 
+để ý.
+Retrieval chậm dần khi index lớn lên.
+Query rewrite gọi LLM hai lần cho một câu hỏi.
+Vì sao phải tách span?
+Tổng 2.8s không cho bạn biết phải sửa ở đâu. Span cho bạn biết 86% 
+thời gian nằm ở LLM generate — nên tối ưu streaming, chứ không 
+phải tối ưu retrieval.
+
+--- Slide 25 ---
+P H Ầ N  2  ·  D A S H B O A R D
+Production dashboard: 7 widget
+MODUL E I I I ·  PRODUCTI ON L LM OPS 25
+Dashboard không phải nơi để ngắm — nó là nơi bạn trả lời "hệ thống đang khoẻ không?" trong 10 giây.
+Cost per feature
+Ngày / tuần, cắt theo feature
+Hallucination rate
+Judge chấm faithfulness trên mẫu
+Latency p50 / p95 / p99
+Tổng và theo từng span
+User feedback
+Thumbs + tín hiệu ngầm
+Cache hit rate
+Tầng 1 + tầng 2
+Error / fallback
+Đếm theo loại lỗi
+SLO / error budget
+Còn lại bao nhiêu
+
+--- Slide 26 ---
+P H Ầ N  2  ·  N G Ư Ỡ N G
+Widget → nguồn dữ liệu → ngưỡng cảnh báo
+MODUL E I I I ·  PRODUCTI ON L LM OPS 26
+Một widget không có ngưỡng thì không phải cảnh báo — chỉ là một con số đang thay đổi.
+Widget Nguồn dữ liệu Ngưỡng cảnh báo gợi ý
+Cost per feature llm_cost_usd tag feature Feature tăng > 50% tuần-trên-tuần; tổng > 120% dự phóng
+Hallucination rate Judge / RAGAS faithfulness trên mẫu 1–5% traffic Faithfulness < baseline − 0.05
+Latency p95 Span tổng p95 > SLO (ví dụ 4s); p99 > 2× p95
+User feedback Nút thumbs; tín hiệu ngầm Tỉ lệ thumbs-down > X%; retry-rate tăng
+Error / fallback Log tag loại (429, timeout, guardrail block, provider 
+fallback) Bất kỳ loại nào tăng đột biến
+SLO / error budget Availability + latency SLO Error budget cháy nhanh hơn dự kiến
+
+--- Slide 27 ---
+P H Ầ N  2  ·  T Í N  H I Ệ U  N G Ầ M
+Tín hiệu ngầm từ người dùng
+MODUL E I I I ·  PRODUCTI ON L LM OPS 27
+Không phải ai cũng bấm thumbs. Nhưng hành vi thì ai cũng để lại — và nó rẻ hơn judge rất nhiều.
+Regenerate / hỏi lại ngay
+Trong < 10 giây → câu trả lời trước đó có thể tệ.
+Bỏ giữa stream
+Rời khi câu trả lời đang chảy → quá chậm hoặc lạc đề.
+Copy đoạn trả lời
+Tín hiệu dương: nội dung có thể hữu ích.
+Rời phiên sau 1 câu
+Không giải quyết được nhu cầu — hoặc đã xong, cần phân biệt.
+Liên hệ
+Đây là những metric cùng họ với "retry -rate" và "thumbs -down rate" ở bảng ngưỡng — nhưng rẻ hơn judge vì không cần gọi model nào .
+
+--- Slide 28 ---
+03
+Guardrails & Incident Response
+Guardrails ở scale, fail -open vs fail -closed, và bốn playbook xử lý sự cố
+MODUL E I I I ·  PRODUCTI ON L LM OPS 28
+
+--- Slide 29 ---
+P H Ầ N  3  ·  G U A R D R A I L  F L O W
+Guardrails ở scale
+MODUL E I I I ·  PRODUCTI ON L LM OPS 29
+Câu hỏi đổi từ "làm thế nào" sang "chịu được chi phí vận hành không".
+Input →
+ Input guard
+injection · PII · off-topic →
+ LLM →
+Output guard
+PII leak · groundedness · 
+toxicity · format
+→
+ Trả người dùng
+Nhánh chặn ở input
+Input guard block → từ chối hoặc hỏi lại người dùng, không gọi LLM. 
+Rẻ nhất vì cắt được cả chi phí inference lẫn rủi ro.
+Nhánh fail ở output
+Output guard fail → phải quyết định: fail -open (cho qua, ghi log) hay 
+fail-closed (chặn, trả lời an toàn). Đây là quyết định phải có chủ đích, 
+không phải mặc định.
+
+--- Slide 30 ---
+P H Ầ N  3  ·  V Ấ N  Đ Ề  V Ậ N  H À N H
+Bốn vấn đề vận hành của guardrails
+MODUL E I I I ·  PRODUCTI ON L LM OPS 30
+Guardrail cơ bản đã học ở Module I. Ở production, cái đắt là chi phí vận hành nó.
+Vấn đề vận hành Chi tiết
+Latency overhead Mỗi guard thêm 50–300ms (regex rẻ; LLM-based detector đắt). Đo và ngân sách hoá; chạy song song các guard độc lập 
+thay vì tuần tự
+False positive rate Guard quá gắt chặn cả câu hợp lệ → người dùng bực. Đo FP trên traffic thật; tune ngưỡng; log mọi lần block để review 
+định kỳ
+Fail-open vs fail-closed Guard service lỗi hoặc timeout thì làm gì? Phải quyết định trước, theo mức rủi ro của từng guard
+Thứ tự & chi phí Chạy guard rẻ trước (regex PII) rồi mới guard đắt (LLM injection detector); dừng sớm khi đã block
+
+--- Slide 31 ---
+P H Ầ N  3  ·  F A I L - O P E N  /  F A I L - C L O S E D
+Fail-open vs Fail-closed
+MODUL E I I I ·  PRODUCTI ON L LM OPS 31
+Khi chính guardrail gặp sự cố, hệ thống nên nghiêng về phía nào?
+Fail-open — cho qua khi guard lỗi
+Rủi ro: nội dung xấu lọt khi guard down.
+Hợp với: guard "nice-to-have" — ví dụ format check.
+Bắt buộc kèm: alert khi rơi vào fail-open, và đếm số lần đã cho qua.
+Fail-closed — chặn khi guard lỗi
+Rủi ro: từ chối cả request hợp lệ khi guard down.
+Hợp với: guard bắt buộc — PII leak, nội dung nguy hiểm.
+Bắt buộc kèm: fallback nhẹ hơn (regex-only) trước khi từ chối hẳn.
+Guardrail cũng là một điểm lỗi
+Một LLM-based injection detector gọi model ngoài: nó timeout thì cả request treo. Đặt timeout riêng cho từng guard (không dùng t imeout chung của 
+request), có nhánh fallback regex khi guard đắt lỗi, và log mỗi lần fallback — số lần guard fallback phải là một widget trong mụ c "Error / fallback". Nếu nó tăng 
+âm thầm, bạn đang chạy production mà không có guardrail và không ai biết.
+
+--- Slide 32 ---
+P H Ầ N  3  ·  I N C I D E N T
+Bốn playbook, một khung chung
+MODUL E I I I ·  PRODUCTI ON L LM OPS 32
+Mọi playbook đều đi qua bốn bước giống nhau — chỉ khác tín hiệu và hành động giảm thiểu.
+1 · Phát hiện →
+ 2 · Khoanh vùng →
+ 3 · Giảm thiểu →
+ 4 · Sau sự cố
+P1 · Cost spike
+Chi phí vượt ngưỡng — khoanh 
+feature/user, hard limit, route 
+model rẻ.
+P2 · Hallucination spike
+Faithfulness tụt — rollback 
+prompt/model/index, thêm 
+golden case.
+P3 · Jailbreak
+Guard trigger tăng — fail-closed, 
+block user, thêm mẫu tấn công.
+P4 · Provider outage
+Error rate từ provider — fallback 
+model, retry dài hơn, giảm tính 
+năng.
+
+--- Slide 33 ---
+P H Ầ N  3  ·  P 1  ·  C O S T  S P I K E
+Playbook 1: Cost spike
+MODUL E I I I ·  PRODUCTI ON L LM OPS 33
+Tín hiệu: chi phí giờ này > 3 × trung bình, hoặc đạt 80% ngân sách sớm bất thường.
+Bước Hành động
+Phát hiện Alert budget: chi phí giờ này > 3× trung bình; hoặc đạt 80% ngân sách sớm bất thường
+Khoanh vùng Dashboard cost per feature + per user: feature nào / user nào nhảy vọt? Cache hit rate có tụt (key bị đổi)? Prompt version mớ i 
+có làm context phình?
+Giảm thiểu Bật/giảm ngưỡng hard limit per user; tạm route feature thủ phạm sang model rẻ; nếu do cache miss hàng loạt → rollback thay 
+đổi làm hỏng cache key; nếu do loop agent → giảm max_iterations
+Sau sự cố Thêm alert sớm hơn; thêm test cache-key vào CI; ghi runbook
+
+--- Slide 34 ---
+P H Ầ N  3  ·  P 2  ·  H A L L U C I N A T I O N
+Playbook 2: Hallucination spike
+MODUL E I I I ·  PRODUCTI ON L LM OPS 34
+Tín hiệu: faithfulness (judge trên mẫu) tụt dưới baseline − 0.05; thumbs -down tăng.
+Bước Hành động
+Phát hiện Faithfulness tụt dưới baseline − 0.05; thumbs -down tăng; feedback "sai thông tin"
+Khoanh vùng Đổi gì gần đây: prompt version? model? retrieval (index rebuild, embedding đổi)? Slice nào tệ nhất — dùng eval theo slice ở 
+Bài 2
+Giảm thiểu Rollback prompt version / model config về last-known-good (Bài 6); nếu do index → khôi phục snapshot index trước đó; siết 
+guardrail groundedness tạm thời
+Sau sự cố Thêm case vào golden set từ đúng các câu bị sai; siết eval gate cho slice liên quan
+
+--- Slide 35 ---
+P H Ầ N  3  ·  P 3  ·  J A I L B R E A K
+Playbook 3: Jailbreak / Prompt injection
+MODUL E I I I ·  PRODUCTI ON L LM OPS 35
+Tín hiệu: guardrail injection log tăng đột biến; xuất hiện output rò rỉ system prompt.
+Bước Hành động
+Phát hiện Guardrail injection log tăng đột biến; xuất hiện output rò rỉ system prompt / phá vai; một user gửi nhiều biến thể tấn công
+Khoanh vùng Mẫu tấn công nào đang lọt? Từ ít user hay lan rộng? Guard đang fail -open?
+Giảm thiểu Chuyển guard injection sang fail-closed cho traffic nghi ngờ; thêm pattern vào input filter; rate -limit / block user tấn công; nếu 
+system prompt bị lộ → xoay các secret nhắc trong đó
+Sau sự cố Thêm mẫu tấn công vào golden set slice injection; red -team lại
+
+--- Slide 36 ---
+P H Ầ N  3  ·  P 4  ·  P R O V I D E R  O U T A G E
+Playbook 4: Provider outage / degradation
+MODUL E I I I ·  PRODUCTI ON L LM OPS 36
+Tín hiệu: error rate 5xx / timeout từ provider tăng; latency p95 tăng gấp bội.
+Bước Hành động
+Phát hiện Error rate 5xx / timeout từ provider tăng; latency p95 tăng gấp bội; kiểm tra status page provider
+Khoanh vùng Một model hay cả provider? Khu vực nào? Có phải quota bị vượt (429 chứ không phải 5xx)?
+Giảm thiểu Chuyển sang fallback model/provider đã cấu hình sẵn; bật retry backoff dài hơn; giảm tính năng không thiết yếu; hiện banner 
+"đang chậm"
+Sau sự cố Kiểm tra fallback có thực sự chạy (diễn tập định kỳ); điều chỉnh timeout/retry; đa dạng hoá provider cho tính năng quan trọng
+
+--- Slide 37 ---
+P H Ầ N  3  ·  P 4  ·  F A L L B A C K
+Fallback provider — cấu hình sẵn, diễn tập định kỳ
+MODUL E I I I ·  PRODUCTI ON L LM OPS 37
+Fallback chỉ có giá trị nếu nó thực sự chạy. Một fallback chưa từng được diễn tập là một giả định.
+PROVIDERS = ["claude-sonnet-5", "gpt-4o"]     # thứ tự ưu tiên
+async def generate(messages) -> str:
+last = None
+for model in PROVIDERS:
+try:
+return await call_with_retry(model=model, messages=messages)
+except (ProviderError, APITimeoutError) as e:
+last = e
+metrics.emit("provider_fallback", 1, tags={"from": model})
+raise last
+Hai điều dễ quên
+Metric provider_fallback phải tăng khi chuyển provider — nếu không bạn không biết fallback đã chạy.  ·  Đa dạng hoá provider chotính năng quan trọng, đừng để cả hệ 
+thống phụ thuộc một nhà.
+
+--- Slide 38 ---
+04
+Hands-on
+Dựng eval gate chặn deploy · tracing + cost dashboard cho Vietnamese RAG agent
+MODUL E I I I ·  PRODUCTI ON L LM OPS 38
+
+--- Slide 39 ---
+H A N D S - O N  ·  C I / C D
+Năm bước dựng pipeline chặn deploy
+MODUL E I I I ·  PRODUCTI ON L LM OPS 39
+Dùng eval pipeline ở Bài 2, prompt registry ở Bài 1, môi trường deploy ở Bài 5.
+1
+CI: lint + unit test
+prompts/lint.py + step gọi nó 
+trong ci.yml. 3–5 unit test 
+mock LLM. Bật branch 
+protection require check ci.
+2
+CI: eval gate
+eval-gate.yml chạy eval.run --
+subset + eval.gate trên PR 
+đụng prompts/** hoặc 
+src/rag/**. Cache 
+.eval_cache, judge gpt -4o-
+mini, comment report lên PR.
+3
+Chứng minh gate hoạt 
+động
+Sửa prompt rag_answer bỏ 
+ràng buộc injection → slice 
+injection tụt → gate exit 1 → 
+không merge được. Chụp lại 
+check đỏ + comment report.
+4
+CD: deploy + smoke
+cd.yml build image tag 
+github.sha, push, SSH pull + 
+restart. deploy/smoke.py gọi 
+/health + 1 câu hỏi biết trước 
+đáp án. if: failure() rollback về 
+.lkg.
+5
+Diễn tập rollback
+Cố tình deploy image lỗi 
+(/chat trả 500) → smoke fail 
+→ workflow tự rollback → 
+xác nhận /health vẫn ok và 
+câu hỏi vẫn trả lời bằng bản 
+cũ.
+
+--- Slide 40 ---
+H A N D S - O N  ·  O B S E R V A B I L I T Y
+Năm bước cho Vietnamese RAG agent
+MODUL E I I I ·  PRODUCTI ON L LM OPS 40
+Dùng RAG agent từ Capstone Module I, đã deploy ở Bài 5.
+1
+Tracing có sampling
+Bật LangSmith/LangFuse. 
+Thêm should_sample(): 100% 
+ca lỗi/guardrail/slow, 5% ca 
+thường. Redact PII ở hook 
+trước export. Retention 30 
+ngày.
+2
+Span breakdown
+Instrument query_rewrite, 
+retrieve, rerank, 
+llm_generate, output_guard. 
+Chạy 30 câu hỏi, xem span 
+nào chiếm nhiều thời gian 
+nhất.
+3
+Cost dashboard
+record_cost() với tag 
+feature/model/cache/prompt
+_version. Widget: cost per 
+feature, latency p50/95/99, 
+cache hit rate, error/fallback. 
+Judge faithfulness trên 5% 
+traffic.
+4
+Alert + một incident
+Alert: cost giờ này > 3 × trung 
+bình 7 ngày → Slack/email. 
+Diễn tập cost spike: cho 
+context phình gấp 3 (top -30 
+chunk) → xác nhận alert kêu 
+→ khoanh vùng bằng 
+dashboard → rollback prompt 
+version.
+5
+Mở rộng: fallback 
+provider
+Cấu hình PROVIDERS với 2 
+model khác nhà. Giả lập 
+outage (chặn network / trả 
+503) → xác nhận tự chuyển 
+provider 2, metric 
+provider_fallback tăng, người 
+dùng vẫn có câu trả lời.
+
+--- Slide 41 ---
+H A N D S - O N  ·  T I Ê U  C H Í
+Tiêu chí hoàn thành
+MODUL E I I I ·  PRODUCTI ON L LM OPS 41
+Tự đánh giá: bạn đã thật sự chứng minh được từng dòng dưới đây chưa?
+CI/CD pipeline
+1.  PR không merge được khi eval subset tụt quá tolerance (có ảnh chụp)
+2.  Eval report được comment tự động lên PR
+3.  CI chạy < ~4 phút, không đốt tiền lặp lại nhờ cache
+4.  Merge vào main → tự build + deploy + smoke test
+5.  Smoke fail → tự rollback về last-known-good, dịch vụ không gián đoạn
+6.  Biết rollback prompt (trỏ alias) tách khỏi rollback code (image tag)
+Observability
+1.  Trace có sampling (100% ca bất thường, ~5% ca thường) + PII đã redact
+2.  Trace tách được span; chỉ ra được bước chậm nhất
+3.  Dashboard có ≥ 5 widget: cost/feature, latency p95, cache hit, 
+error/fallback, hallucination rate
+4.  Alert cost spike hoạt động (đã kích hoạt thật trong diễn tập)
+5.  Thực hiện trọn 1 playbook incident: phát hiện → khoanh vùng bằng 
+dashboard → mitigate
+6.  (Mở rộng) fallback provider chạy khi provider chính lỗi
+
+--- Slide 42 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I I ·  PRODUCTI ON L LM OPS 42
+CI/CD for LLM Apps Observability & Guardrails
+Khái niệm Ghi nhớ
+Khác MLOps Không retrain; CI chạy phút, thêm prompt lint + eval gate
+GitHub Actions trigger · job/needs · runner · secrets · cache · environment
+Prompt lint Metadata đủ, version đúng kiểu, biến khớp template
+Eval gate Subset trên PR + branch protection; cache; judge rẻ; paths 
+filter
+CD Tag = git SHA; deploy → smoke thật → rollback tự động khi 
+fail
+Rollback 3 trục: image tag · prompt version alias · model config
+Khái niệm Ghi nhớ
+Ba tầng Trace (1 ca) · Metric (xu hướng) · Log (sự kiện)
+Tracing prod Head/tail sampling; redact PII; retention ngắn; ngân sách hoá
+Dashboard Cost/feature, faithfulness, p95/p99, feedback, error/fallback, 
+SLO
+Guardrails Đo latency + false positive; guard rẻ trước; fail-open/closed 
+có chủ đích
+Incident 4 playbook: phát hiện → khoanh vùng → giảm thiểu → sau sự 
+cố
+Nguyên tắc Observability cũng có chi phí — ngân sách hoá và diễn tập 
+định kỳ
+Thông điệp cốt lõi
+Production không phải là "deploy xong". Production là khi bạn biết điều gì đang xảy ra, điều gì sẽ chặn một thay đổi xấu, và quay lui trong bao lâu.
+
+--- Slide 43 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về CI/CD pipeline, eval gate, observability, guardrails hay incident response đều hoan nghênh.
+MODUL E I I I ·  PRODUCTI ON L LM OPS 43
+
+--- Slide 44 ---
+M O C K  I N T E R V I E W  ·  C I / C D
+Câu hỏi phỏng vấn — CI/CD for LLM Apps
+MODUL E I I I ·  PRODUCTI ON L LM OPS 44
+Q1 CI/CD cho LLM app khác gì pipeline phần mềm thường? Hai khối được thêm vào là gì và vì sao?
+Q2 Vì sao phải chạy prompt lint trước eval gate? Lint bắt được loại lỗi nào mà unit test không bắt?
+Q3 Eval gate tụt điểm ở một slice nhỏ nhưng tổng điểm không đổi. Bạn có chặn merge không? Vì sao?
+Q4 Vì sao phải ghi lại last-known-good sau mỗi smoke test pass? Không ghi thì rollback hỏng ở đâu?
+Q5 Rollback prompt và rollback code khác nhau thế nào? Vì sao cần tách thành hai trục độc lập?
+
+--- Slide 45 ---
+M O C K  I N T E R V I E W  ·  O B S E R V A B I L I T Y
+Câu hỏi phỏng vấn — Observability & Guardrails
+MODUL E I I I ·  PRODUCTI ON L LM OPS 45
+Q1 Phân biệt trace, metric, log. Cho một sự cố cụ thể mà chỉ một trong ba tầng trả lời được.
+Q2 Vì sao không trace 100%? Tail sampling khác head sampling ở điểm nào và khi nào dùng cái nào?
+Q3 Guardrail của bạn timeout. Bạn chọn fail-open hay fail-closed cho input PII filter và cho format check? Vì sao?
+Q4 Cost tăng 3× trong một giờ. Trình bày các bước khoanh vùng bằng dashboard trước khi rollback bất cứ thứ gì.
+Q5 Provider chính outage. Fallback model đã cấu hình nhưng chưa từng chạy thật — rủi ro là gì và phòng thế nào?

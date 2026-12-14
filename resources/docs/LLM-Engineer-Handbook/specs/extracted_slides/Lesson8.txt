@@ -1,0 +1,668 @@
+--- Slide 1 ---
+L L M  E n g i n e e r  2 0 2 6
+Production Optimization
+Latency & Cost
+Prompt Caching, Semantic Caching, Model Routing — ba kỹ thuật chủ lực để giảm latency và chi phí 
+LLM trong production.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+PRODUCT ION OPTI MIZ AT ION 02
+01 T ối ưu chi phí input tokens
+Áp dụng Prompt Caching (Anthropic explicit, OpenAI 
+automatic) để giảm 50 –90% cost phần prefix lặp lại.
+02 Bỏ qua LLM khi có thể
+Xây dựng Semantic Cache — trả lời tức thì cho câu 
+hỏi tương tự đã xử lý trước đó, không gọi LLM.
+03 Định tuyến đúng model
+Implement 3 phương pháp Model Routing: rule -
+based, embedding similarity, fine -tuned classifier.
+04 Kết hợp trong Production
+Thiết kế pipeline tối ưu: Prompt Cache → Semantic 
+Cache → Routing → Cascade.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+PRODUCT ION OPTI MIZ AT ION 03
+PH Ầ N  1 Bức tranh chi phí & độ trễ Hai thứ mỗi request tốn: tiền và thời gian
+PH Ầ N  2 Prompt Caching Cache prefix lặp lại — giảm cost input 50 –90%
+PH Ầ N  3 Semantic Caching Trả lời tức thì cho câu hỏi tương tự — bỏ qua LLM
+PH Ầ N  4 Model Routing Rule-based, Embedding, Classifier — 3 cách định tuyến
+PH Ầ N  5 Kết hợp & Production Pipeline tối ưu end -to-end
+
+--- Slide 4 ---
+01
+Chi phí & Độ trễ
+Hai thứ mỗi request tiêu tốn: tiền và thời gian
+PRODUCT ION OPTI MIZ AT ION 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  V Ấ N  Đ Ề
+Mỗi request tốn 2 thứ: Tiền và Thời gian
+PRODUCT ION OPTI MIZ AT ION 05
+Tiền (Cost per token)
+GPT-4o: $2.5/1M input, $10/1M output.
+GPT-4o-mini: $0.15/1M input, $0.6/1M output.
+Chênh lệch ~17 × — không phải request nào cũng cần model đắt 
+nhất.
+Thời gian (Latency)
+TTFT (Time T o First Token): 200ms–2s.
+Generation: 30 –80 tokens/s.
+Tổng: 1–5s per request. User chờ > 3s → cảm giác "chậm".
+3 đòn bẩy tối ưu
+• Prompt Caching: giảm cost input + TTFT (cache phần prefix lặp lại).
+• Semantic Caching: giảm cost + latency TOÀN BỘ (bỏ qua LLM hoàn toàn).
+• Model Routing: giảm cost + latency (gửi task dễ tới model rẻ, task khó tới model mạnh).
+
+--- Slide 6 ---
+P H Ầ N  1  ·  P I P E L I N E
+Pipeline tối ưu: 3 bước kiểm tra
+PRODUCT ION OPTI MIZ AT ION 06
+Mỗi request đi qua 3 checkpoint — chỉ gọi LLM khi thực sự cần.
+1
+Prompt Cache hit?
+Prefix đã xử lý trước? → giảm cost input 
+50–90%. →
+2
+Semantic Cache hit?
+Câu hỏi tương tự đã trả lời? → trả lại ngay, 
+bỏ qua LLM. →
+3
+Routing: model nào?
+Task dễ → model rẻ. Task khó → model 
+mạnh.
+Kỹ thuật Giảm gì Cơ chế
+Prompt Caching Cost input + TTFT Cache prefix lặp lại
+Semantic Caching Cost + latency toàn bộ Trả lại answer cũ cho query tương tự
+Model Routing Cost + latency Gửi task dễ tới model rẻ/nhanh
+
+--- Slide 7 ---
+02
+Prompt Caching
+Cache prefix lặp lại — giảm cost input 50 –90%
+PRODUCT ION OPTI MIZ AT ION 07
+
+--- Slide 8 ---
+P H Ầ N  2  ·  T Ổ N G  Q U A N
+Prompt Caching: Khái niệm
+PRODUCT ION OPTI MIZ AT ION 08
+Khi nhiều requests chia sẻ chung một prefix dài (system prompt, few -shot, tài liệu context), provider cache phần đã xử lý — không tính lại từ đầu.
+Request 1: [System prompt 2000 tokens] + [Câu hỏi A]
+Request 2: [System prompt 2000 tokens] + [Câu hỏi B]
+                      ↑
+     Phần này được cache → request 2 chỉ trả tiền
+     cho [Câu hỏi B], không tính lại prefix
+Giảm cost
+Token cache rẻ hơn 50–90% so với token thường. Anthropic: cached 
+input = 10% giá gốc.
+Giảm TTFT
+Không phải xử lý lại prefix → Time To First Token giảm đáng kể, đặc biệt 
+khi prefix dài.
+
+--- Slide 9 ---
+P H Ầ N  2  ·  N G U Y Ê N  T Ắ C
+Tĩnh trước, Động sau
+PRODUCT ION OPTI MIZ AT ION 09
+Prompt caching chỉ hit khi PREFIX KHỚP CHÍNH XÁC. Phần thay đổi giữa các requests phải nằm ở cuối.
+# SAI — phần động ở giữa
+messages = [
+  {"role": "user",
+   "content": dynamic_question},
+  {"role": "system",
+   "content": LONG_INSTRUCTIONS},
+]
+# → Prefix thay đổi mỗi request
+#   → KHÔNG bao giờ cache hit
+# ĐÚNG — tĩnh trước, động sau
+messages = [
+  {"role": "system",
+   "content": LONG_INSTRUCTIONS},
+  {"role": "user",
+   "content": dynamic_question},
+]
+# → Prefix cố định giữa requests
+#   → Cache HIT từ request thứ 2
+Checklist
+System prompt ở đầu. Few -shot examples tiếp theo. RAG context chunks tiếp theo. Câu hỏi user ở cuối cùng.
+
+--- Slide 10 ---
+P H Ầ N  2  ·  A N T H R O P I C
+Anthropic: Explicit Caching
+PRODUCT ION OPTI MIZ AT ION 10
+import anthropic
+client = anthropic.Anthropic()
+response = client.messages.create(
+    model="claude-sonnet-4-6",
+    max_tokens=1024,
+    system=[
+        {"type": "text",
+         "text": "Bạn là chuyên gia pháp lý."},
+        {"type": "text",
+         "text": LARGE_LEGAL_DOCUMENT,
+         "cache_control":
+             {"type": "ephemeral"}},
+    ],
+    messages=[{"role": "user",
+               "content": "Điều 5 nói gì?"}],
+)
+Ghi nhớ
+cache_control: {"type": "ephemeral"} đánh dấu phần cần cache. Requests sau với cùng prefix sẽ đọc từ cache.
+
+--- Slide 11 ---
+P H Ầ N  2  ·  O P E N A I
+OpenAI: Automatic Caching
+PRODUCT ION OPTI MIZ AT ION 11
+# OpenAI tự động cache prompt > 1024 tokens
+# Không cần config gì — chỉ cần đặt đúng thứ tự
+response = client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[
+        {"role": "system",
+         "content": LONG_STATIC_INSTRUCTIONS},
+        {"role": "user",
+         "content": dynamic_question},
+    ],
+)
+Kiểm tra cache hit
+response.usage.prompt_tokens_details.cached_tokens cho biết số token hit cache. Nếu = 0 → chưa cache hoặc prefix thay đổi → k iểm tra lại thứ tự 
+messages.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  S O  S Á N H
+Anthropic vs OpenAI Prompt Caching
+PRODUCT ION OPTI MIZ AT ION 12
+Tiêu chí Anthropic OpenAI
+Cách kích hoạt Explicit (cache_control) Automatic (> 1024 tokens)
+Giảm giá input 90% (chỉ 10% giá gốc) 50%
+TTL cache 5 phút Không công bố
+Min prefix length 1024 tokens 1024 tokens
+Kiểm soát Cao — chọn chính xác phần cache Thấp — provider tự quyết
+Khi nào prompt caching hiệu quả nhất?
+System prompt dài (> 1024 tokens) + nhiều requests liên tiếp. RAG pipeline với cùng context chunks cho nhiều câu hỏi follow -up. Chatbot với 
+system prompt + few-shot examples cố định.
+
+--- Slide 13 ---
+03
+Semantic Caching
+Trả lời tức thì cho câu hỏi tương tự — bỏ qua LLM
+PRODUCT ION OPTI MIZ AT ION 13
+
+--- Slide 14 ---
+P H Ầ N  3  ·  T Ổ N G  Q U A N
+Semantic Caching: Khái niệm
+PRODUCT ION OPTI MIZ AT ION 14
+Prompt caching yêu cầu prefix khớp y hệt. Semantic caching đi xa hơn: câu hỏi gần giống về ngữ nghĩa → trả lại answer cũ, bỏ qua LLM hoàn toàn.
+Đã cache: "Thủ đô Việt Nam là gì?"  →  "Hà Nội"
+Câu mới:  "Việt Nam có thủ đô ở đâu?"
+          → embedding similarity = 0.94 > threshold
+          → trả lại "Hà Nội" ngay, KHÔNG gọi LLM
+Tiết kiệm 100% cost
+Không gọi LLM → cost = 0, latency = vài ms (chỉ embed + search).
+Rủi ro
+Trả nhầm nếu threshold quá thấp. Câu trả lời cũ có thể outdated. Cần 
+TTL để invalidate.
+
+--- Slide 15 ---
+P H Ầ N  3  ·  K I Ế N  T R Ú C
+Semantic Cache: Luồng xử lý
+PRODUCT ION OPTI MIZ AT ION 15
+1
+Embed câu hỏi
+Encode query thành vector 
+bằng embedding model. →
+2
+Search cache
+Tìm nearest neighbor trong 
+cache vector store. →
+3
+Similarity > threshold?
+Nếu có → cache HIT, trả 
+answer cũ.
+Nếu không → cache MISS.
+→
+4
+MISS: gọi LLM + lưu
+Gọi LLM bình thường, lưu 
+(question, answer) vào cache.
+threshold = 0.92
+Điểm khởi đầu tốt. Quá thấp (< 0.85) → false positive nguy hiểm. 
+Quá cao (> 0.98) → ít cache hit.
+TTL (Time T o Live)
+Câu trả lời phụ thuộc thời gian (giá cổ phiếu, thời tiết) cần TTL ngắn 
+(minutes). FAQ tĩnh có thể TTL dài (days).
+
+--- Slide 16 ---
+P H Ầ N  3  ·  C O D E
+Semantic Cache: Implementation
+PRODUCT ION OPTI MIZ AT ION 16
+from sentence_transformers import SentenceTransformer
+import numpy as np
+embedder = SentenceTransformer("all-MiniLM-L6-v2")
+class SemanticCache:
+    def __init__(self, threshold=0.92):
+        self.threshold = threshold
+        self.embeddings = []   # cached vectors
+        self.answers = []      # cached answers
+    def get(self, question):
+        if not self.embeddings:
+            return None
+        q = embedder.encode(question,
+            normalize_embeddings=True)
+        sims = np.dot(np.array(self.embeddings), q)
+        best = int(np.argmax(sims))
+        if sims[best] >= self.threshold:
+            return self.answers[best]  # HIT
+        return None
+
+--- Slide 17 ---
+P H Ầ N  3  ·  C O D E
+Semantic Cache: Sử dụng
+PRODUCT ION OPTI MIZ AT ION 17
+def set(self, question, answer):
+        self.embeddings.append(
+            embedder.encode(question,
+                normalize_embeddings=True))
+        self.answers.append(answer)
+cache = SemanticCache()
+def ask(question):
+    cached = cache.get(question)
+    if cached is not None:
+        return cached          # cache HIT
+    answer = call_llm(question) # MISS → gọi LLM
+    cache.set(question, answer)
+    return answer
+Production
+Thay list in-memory bằng Redis + RediSearch hoặc GPTCache (Zilliz). Hỗ trợ TTL, persistence, distributed cache cho multi -instance deployment.
+
+--- Slide 18 ---
+P H Ầ N  3  ·  D E C I S I O N
+Semantic Cache: Khi nào dùng?
+PRODUCT ION OPTI MIZ AT ION 18
+Phù hợp
+FAQ bot — nhiều câu hỏi trùng/gần giống.
+Customer support — cùng vấn đề hỏi đi hỏi lại.
+Lookup queries — thủ đô, định nghĩa, quy định cố định.
+KHÔNG phù hợp
+Câu hỏi phụ thuộc thời gian (giá cả, tin tức).
+Câu hỏi phụ thuộc user context ("đơn hàng của tôi").
+Creative generation (viết thơ, sáng tạo).
+Monitoring cache
+Hit rate: % queries được trả lời từ cache. Target > 30% để có ROI.
+False positive rate: % câu trả lời sai do cache trả nhầm. Target < 1%.
+Theo dõi cả hai — hit rate cao nhưng false positive cao = nguy hiểm.
+
+--- Slide 19 ---
+04
+Model Routing
+Gửi task dễ tới model rẻ, task khó tới model mạnh
+PRODUCT ION OPTI MIZ AT ION 19
+
+--- Slide 20 ---
+P H Ầ N  4  ·  T Ổ N G  Q U A N
+Model Routing: Vì sao cần?
+PRODUCT ION OPTI MIZ AT ION 20
+Không phải request nào cũng cần model mạnh nhất. "1 + 1 = ?" không cần GPT -4o. Model routing phân loại request → gửi tới model p hù hợp.
+Task đơn giản (FAQ, format, phân loại)   → gpt -4o-mini ($0.15/1M)
+Task phức tạp (reasoning, code, phân tích) → gpt -4o      ($2.50/1M)
+                                             Chênh lệch 17×
+Router phải nhẹ hơn cái nó định tuyến
+Router lý tưởng: nhanh và rẻ hơn nhiều so với các model nó gửi tới. Nếu router tốn bằng gọi model lớn → vô nghĩa.
+3 phương pháp xếp theo độ phức tạp: Rule -based → Embedding Similarity → Fine -tuned Classifier .
+
+--- Slide 21 ---
+P H Ầ N  4  ·  R U L E - B A S E D
+Rule-based Routing
+PRODUCT ION OPTI MIZ AT ION 21
+def rule_based_router(query: str) -> str:
+    n_tokens = len(query.split())
+    # Luật 1: query ngắn → task đơn giản
+    if n_tokens < 10:
+        return "gpt-4o-mini"
+    # Luật 2: keyword chỉ dấu task khó
+    hard_kw = ["chứng minh", "phân tích",
+              "viết code", "debug",
+              "so sánh chi tiết"]
+    if any(kw in query.lower()
+           for kw in hard_kw):
+        return "gpt-4o"
+    # Luật 3: code block → model mạnh
+    if "```" in query:
+        return "gpt-4o"
+    return "gpt-4o-mini"  # mặc định
+Ưu điểm
+Cực nhanh (~0ms), cost = 0, dễ debug và 
+maintain.
+Nhược điểm
+Cứng nhắc, không hiểu ngữ nghĩa. Phải 
+maintain luật tay. Dễ bị sai khi query phức 
+tạp nhưng không chứa keyword.
+
+--- Slide 22 ---
+P H Ầ N  4  ·  E M B E D D I N G
+Embedding Similarity Routing
+PRODUCT ION OPTI MIZ AT ION 22
+Embed query rồi so với centroid embedding của mỗi nhóm độ khó. Chỉ tốn 1 lần embed (rẻ hơn nhiều so với gọi LLM).
+ROUTE_EXAMPLES = {
+    "gpt-4o-mini": [  # task đơn giản
+        "Thủ đô của Pháp là gì?",
+        "Dịch câu này sang tiếng Anh",
+        "Tóm tắt đoạn văn sau",],
+    "gpt-4o": [       # task phức tạp
+        "Chứng minh định lý Pythagoras",
+        "Viết và tối ưu Dijkstra",
+        "Phân tích kiến trúc microservices",],
+}
+# Tính trước centroid cho mỗi route
+route_centroids = {
+    model: np.mean(embedder.encode(exs,
+        normalize_embeddings=True), axis=0)
+    for model, exs in ROUTE_EXAMPLES.items()}
+
+--- Slide 23 ---
+P H Ầ N  4  ·  E M B E D D I N G
+Embedding Router: Inference
+PRODUCT ION OPTI MIZ AT ION 23
+def embedding_router(query: str) -> str:
+    q_emb = embedder.encode(
+        query, normalize_embeddings=True)
+    scores = {
+        model: float(np.dot(centroid, q_emb))
+        for model, centroid
+        in route_centroids.items()
+    }
+    return max(scores, key=scores.get)
+Latency
+Vài ms — 1 lần embed + dot product với N 
+centroids.
+Mở rộng
+Thêm route mới = thêm câu mẫu, không cần 
+train lại.
+Ưu điểm vs Nhược điểm
+Hiểu ngữ nghĩa, dễ mở rộng, không cần training data có nhãn. Nhưng: cần chọn câu mẫu tốt (garbage in → garbage out), kém chín h xác hơn 
+classifier train riêng.
+
+--- Slide 24 ---
+P H Ầ N  4  ·  C L A S S I F I E R
+Fine-tuned Small Classifier
+PRODUCT ION OPTI MIZ AT ION 24
+Train classifier nhỏ (LogisticRegression trên embedding) để phân loại "easy" / "hard". Chính xác nhất, vẫn cực nhanh (vài ms trên CPU).
+# --- Train (offline, một lần) ---
+from sklearn.linear_model import LogisticRegression
+import joblib
+X_text, y = load_routing_dataset()
+X = embedder.encode(X_text,
+    normalize_embeddings=True)
+clf = LogisticRegression(max_iter=1000)
+clf.fit(X, y)
+joblib.dump(clf, "router.joblib")
+# --- Inference (online, mỗi request) ---
+clf = joblib.load("router.joblib")
+def classifier_router(query: str) -> str:
+    emb = embedder.encode([query],
+        normalize_embeddings=True)
+    label = clf.predict(emb)[0]
+    return "gpt-4o-mini" if label=="easy” else "gpt-4o"
+
+--- Slide 25 ---
+P H Ầ N  4  ·  C L A S S I F I E R
+Lấy Training Data cho Classifier Router
+PRODUCT ION OPTI MIZ AT ION 25
+Cách thực dụng: chạy cả model nhỏ và model lớn, dùng LLM -as-Judge chấm xem model nhỏ có đủ tốt không.
+1
+Chạy cả hai model
+Gửi cùng query tới gpt -4o-mini 
+VÀ gpt-4o. →
+2
+LLM-as-Judge
+Judge (GPT-4o) chấm cả 2 
+answers. Model nhỏ đủ tốt → 
+"easy".
+→
+3
+Gán nhãn
+Tạo dataset (query, 
+"easy"/"hard") từ kết quả 
+judge.
+→
+4
+Train classifier
+LogisticRegression trên 
+embeddings. Retrain khi có 
+data mới.
+Chi phí ban đầu cao, ROI dài hạn
+Tốn 2× cost cho giai đoạn labeling (500 –1000 queries). Nhưng sau đó mỗi request tiết kiệm lên tới 17 × cost khi route đúng → ROI rất nhanh ở scale 
+lớn.
+
+--- Slide 26 ---
+P H Ầ N  4  ·  S O  S Á N H
+So sánh 3 phương pháp Routing
+PRODUCT ION OPTI MIZ AT ION 26
+Tiêu chí Rule-based Embedding Classifier
+Latency router ~0 ms vài ms vài ms
+Cost router 0 rất thấp rất thấp
+Cần training data Không Không (chỉ mẫu) Có (gán nhãn)
+Hiểu ngữ nghĩa Không Có Có
+Độ chính xác Thấp Trung bình Cao
+Maintain Cao (sửa luật tay) Thấp Trung bình (retrain)
+Chọn phương pháp nào?
+Bắt đầu Rule -based (nhanh, miễn phí). Chuyển Embedding khi cần hiểu ngữ nghĩa. Chuyển Classifier khi volume lớn và chênh lệch co st đáng kể.
+
+--- Slide 27 ---
+P H Ầ N  4  ·  C A S C A D E
+Cascade: Thử rẻ trước, escalate khi cần
+PRODUCT ION OPTI MIZ AT ION 27
+Thay vì routing cứng, cascade thử model rẻ trước — nếu confidence thấp hoặc output không đạt guardrail thì mới escalate lên mode l mạnh.
+def cascade(query: str) -> str:
+    # Thử model rẻ trước
+    answer = call_llm(query, model="gpt -4o-mini")
+    # Kiểm tra chất lượng
+    if len(answer) < 20:       # quá ngắn
+        return call_llm(query, model="gpt -4o")
+    if "tôi không biết" in answer.lower():
+        return call_llm(query, model="gpt -4o")
+    # Custom guardrail checks...
+    return answer  # model rẻ đủ tốt
+Ghi nhớ
+Kết hợp Routing + Cascade + Caching cho hiệu quả cost tốt nhất trong production.
+
+--- Slide 28 ---
+P H Ầ N  1  ·  V Í  D Ụ
+Ví dụ tính Cost: 10K requests/ngày
+PRODUCT ION OPTI MIZ AT ION 28
+Kịch bản Input tokens Output tokens Cost/ngày
+Gửi hết GPT -4o 5M 2M $32.50
+Gửi hết GPT-4o-mini 5M 2M $1.95
+Routing 60% sang mini 5M 2M ~$14.17
+Routing + Semantic Cache 30% 3.5M 1.4M ~$9.92
+Full pipeline (cache + route + cascade) ~2.5M ~1.2M ~$5–7
+Kết luận
+Full pipeline tiết kiệm 75 –85% so với gửi hết GPT -4o. Với 10K requests/ngày, tiết kiệm ~$25/ngày = ~$750/tháng. Ở scale 100K → t iết kiệm 
+$7,500+/tháng.
+
+--- Slide 29 ---
+P H Ầ N  2  ·  R A G
+Prompt Caching trong RAG Pipeline
+PRODUCT ION OPTI MIZ AT ION 29
+RAG thay đổi context chunks mỗi query — nhưng system prompt + few -shot examples vẫn cố định. Prompt cache vẫn giúp được phần pre fix tĩnh.
+[System prompt 1500 tokens]     ← TĨNH, cached
+[Few-shot examples 500 tokens]  ← TĨNH, cached
+[RAG context chunks 800 tokens] ← ĐỘNG, thay đổi mỗi query
+[User question 50 tokens]       ← ĐỘNG
+→ 2000/2850 tokens (~70%) cached mỗi request
+Multi-turn conversation
+Chat history tích luỹ → prefix dài dần → cache hit càng nhiều. Conversation 10 turns: ~80% tokens là history cũ đã cached. Đâ y là use case prompt 
+caching hiệu quả nhất.
+
+--- Slide 30 ---
+P H Ầ N  3  ·  P I T F A L L S
+Semantic Cache: 5 Sai lầm thường gặp
+PRODUCT ION OPTI MIZ AT ION 30
+1. Threshold quá thấp (0.80)
+"Luật lao động" cache hit cho "Luật doanh nghiệp" — false positive 
+nghiêm trọng.
+2. Không có TTL
+Câu trả lời về giá cổ phiếu hôm qua trả cho query hôm nay — data 
+stale.
+3. Cache user -specific queries
+"Đơn hàng của tôi" → cache trả đơn hàng người khác. Cần tách 
+cache theo user_id.
+4. In-memory ở multi -instance
+5 instances, mỗi instance cache riêng → hit rate giảm 5 ×. Dùng shared 
+cache (Redis).
+5. Không monitor false positive rate
+Hit rate 50% nghe tốt — nhưng nếu 10% trong đó trả sai → user experience tệ hơn không có cache. Luôn sample check: query + cache d answer có 
+match không?
+
+--- Slide 31 ---
+P H Ầ N  4  ·  C O N F I D E N C E
+Routing với Confidence Score
+PRODUCT ION OPTI MIZ AT ION 31
+Classifier router cho ra probability — dùng confidence threshold thay vì hard classification để xử lý "vùng xám".
+def confident_router(query: str) -> str:
+    emb = embedder.encode([query],
+        normalize_embeddings=True)
+    proba = clf.predict_proba(emb)[0]
+    easy_prob = proba[clf.classes_=="easy"]
+    if easy_prob > 0.85:
+        return "gpt-4o-mini"   # confident easy
+    elif easy_prob < 0.30:
+        return "gpt-4o"        # confident hard
+    else:
+        return "cascade"       # uncertain → thử
+3 vùng
+> 0.85: chắc chắn dễ → model rẻ.
+< 0.30: chắc chắn khó → model mạnh.
+0.30–0.85: không chắc → cascade.
+Vì sao không hard classify?
+Query ở ranh giới sẽ bị route sai 50/50. 
+Cascade cho phần uncertain = an toàn hơn.
+
+--- Slide 32 ---
+P H Ầ N  5  ·  C H E C K L I S T
+Checklist trước khi Deploy Pipeline Tối Ưu
+PRODUCT ION OPTI MIZ AT ION 32
+– Prompt caching: system prompt ở đầu, dynamic content ở cuối — verify cached_tokens > 0.
+– Semantic cache: threshold đã tune trên test set — false positive rate < 1%.
+– Semantic cache: TTL phù hợp cho loại data (FAQ: days, real -time: minutes).
+– Semantic cache: shared store (Redis) nếu multi -instance — không dùng in -memory.
+– Router: đã test trên 500+ sample queries — routing accuracy > 85%.
+– Cascade: escalation rate < 40% — nếu cao hơn, router cần tune lại.
+– Monitoring: dashboard tracking cost, hit rate, latency, escalation rate.
+– Fallback: khi cache hoặc router fail → graceful degradation về gọi model mạnh.
+
+--- Slide 33 ---
+05
+Kết hợp & Production
+Pipeline tối ưu end -to-end
+PRODUCT ION OPTI MIZ AT ION 33
+
+--- Slide 34 ---
+P H Ầ N  5  ·  P I P E L I N E
+Pipeline tối ưu End-to-End
+PRODUCT ION OPTI MIZ AT ION 34
+1
+Prompt Cache
+Đặt prefix tĩnh trước, dynamic 
+cuối. Provider cache tự động. →
+2
+Semantic Cache
+Embed query → search cache 
+→ HIT? trả lại ngay. →
+3
+Router
+MISS → classify: easy → model 
+rẻ, hard → model mạnh. →
+4
+Cascade
+Model rẻ trả lời → kiểm tra 
+quality → escalate nếu cần.
+Ước lượng tiết kiệm (ví dụ 100K requests/ngày)
+• Semantic cache hit 30%: 30K requests không gọi LLM → tiết kiệm ~$45/ngày (GPT -4o-mini).
+• Routing 50% sang model rẻ: tiết kiệm thêm ~$85/ngày so với gửi hết GPT -4o.
+• Prompt cache: giảm 50% cost input cho 70K requests còn lại.
+Tổng tiết kiệm ước tính: 60 –70% so với gửi hết GPT -4o không cache.
+
+--- Slide 35 ---
+P H Ầ N  5  ·  M O N I T O R I N G
+Monitoring Pipeline Tối Ưu
+PRODUCT ION OPTI MIZ AT ION 35
+Metric Đo gì Alert khi
+Cache hit rate % requests trả từ semantic cache < 20% (cache không hiệu quả)
+Cache false positive % cache trả sai answer > 1% (threshold quá thấp)
+Routing accuracy % routing đúng (easy/hard) < 85%
+Cost per request Avg cost mỗi request Tăng > 20% so với baseline
+Escalation rate % cascade escalate lên model lớn > 40% (model nhỏ quá yếu)
+Latency p95 Response time end -to-end > 5 seconds
+Dashboard
+Tracking cost/ngày + hit rate + latency p95 + escalation rate. Alert khi vượt threshold → investigate → tune.
+
+--- Slide 36 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+PRODUCT ION OPTI MIZ AT ION 36
+Kỹ thuật Khi nào dùng
+Prompt Caching Prompt có prefix dài lặp lại (system prompt, RAG context)
+Semantic Caching Nhiều câu hỏi trùng/gần giống (FAQ, support bot)
+Rule-based Routing Domain hẹp, pattern rõ ràng, cần baseline nhanh
+Embedding Routing Cần hiểu ngữ nghĩa, chưa có training data
+Classifier Routing Volume lớn, chênh lệch cost cao, tối ưu nghiêm túc
+Cascade Thử rẻ trước, escalate khi không đạt quality
+Thông điệp cốt lõi
+Production optimization không phải chọn 1 kỹ thuật — mà kết hợp: Prompt Cache → Semantic Cache → Routing → Cascade. Mỗi lớp chặn  thêm 
+cost và latency không cần thiết.
+
+--- Slide 37 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Prompt Caching, Semantic Caching, Model Routing, hay Cascade đều hoan nghênh.
+PRODUCT ION OPTI MIZ AT ION 37
+
+--- Slide 38 ---
+M O C K  I N T E R V I E W  ·  C A C H I N G
+Câu hỏi phỏng vấn — Prompt & Semantic Caching
+PRODUCT ION OPTI MIZ AT ION 38
+Q1
+Prompt caching và Semantic caching khác nhau ở đâu? Khi nào dùng cái nào? Có thể dùng cả hai cùng lúc không?
+Q2
+Anthropic dùng explicit caching (cache_control), OpenAI dùng automatic. So sánh ưu nhược điểm của 2 cách tiếp cận.
+Q3
+Semantic cache có threshold = 0.92. Nếu giảm xuống 0.80, điều gì xảy ra? Nếu tăng lên 0.98 thì sao?
+Q4
+Chatbot của bạn có semantic cache hit rate 45% nhưng user complaint tăng. Nguyên nhân có thể là gì và debug thế nào?
+Q5
+Semantic cache không phù hợp cho những loại query nào? Cho 3 ví dụ cụ thể và giải thích.
+
+--- Slide 39 ---
+M O C K  I N T E R V I E W  ·  M O D E L  R O U T I N G
+Câu hỏi phỏng vấn — Model Routing & Cascade
+PRODUCT ION OPTI MIZ AT ION 39
+Q1
+So sánh Rule -based, Embedding Similarity, và Fine -tuned Classifier routing. Với startup 1000 requests/ngày, bạn chọn phương pháp  nào?
+Q2
+Embedding router dùng centroid của câu mẫu. Nếu câu mẫu không đại diện tốt cho distribution thực tế, hậu quả là gì? Cách khắc  phục?
+Q3
+Classifier router cần training data có nhãn. Mô tả chi tiết cách bạn tạo dataset "easy"/"hard" bằng LLM -as-Judge.
+Q4
+Cascade thử model rẻ trước rồi escalate. Nếu escalation rate = 80%, cascade có còn đáng dùng không? Tại sao?
+Q5
+Thiết kế pipeline tối ưu cho chatbot pháp lý: 50K requests/ngày, mix FAQ đơn giản và câu hỏi phân tích phức tạp. Mô tả kiến t rúc end-to-
+end.
+
+--- Slide 40 ---
+M O C K  I N T E R V I E W  ·  P R O D U C T I O N
+Câu hỏi phỏng vấn — Production Optimization
+PRODUCT ION OPTI MIZ AT ION 40
+Q1
+Ước lượng chi phí: 100K requests/ngày, avg 500 input + 200 output tokens. So sánh cost khi (a) gửi hết GPT -4o, (b) routing 60% s ang GPT-4o-
+mini, (c) thêm semantic cache hit 30%.
+Q2
+Prompt caching chỉ hit khi prefix khớp chính xác. RAG pipeline thay đổi context chunks mỗi query — prompt caching còn giúp được gì?
+Q3
+Semantic cache dùng vector store in -memory. Khi deploy 5 instances, cache không shared → hit rate giảm. Giải pháp kiến trúc?
+Q4
+Model routing dựa trên embedding. Khi phân phối queries thay đổi theo thời gian (concept drift), routing sẽ sai dần. Bạn phát  hiện và xử lý 
+thế nào?
+Q5
+Kết hợp Prompt Cache + Semantic Cache + Routing + Cascade trong 1 pipeline. Vẽ flow diagram và ước lượng latency budget cho m ỗi bước.

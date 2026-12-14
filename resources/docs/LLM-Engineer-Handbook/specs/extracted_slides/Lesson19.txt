@@ -1,0 +1,588 @@
+--- Slide 1 ---
+M O D U L E  I I I
+Cost Optimization
+& Caching
+Token economics, cache 2 tầng, model cascading, và cost governance ở cấp hệ thống.
+
+--- Slide 2 ---
+G I Ớ I  T H I Ệ U
+Mục tiêu bài học
+MODUL E I I I ·  COST OPTI MIZ AT ION 02
+01 Hiểu Token Economics
+Tiền đi đâu trong 1 request, vì sao context bloat là kẻ 
+giết ngân sách.
+02 Đo trước khi Tối ưu
+Cost per request/user/feature — tìm 20% tính năng 
+chiếm 80% chi phí.
+03 Xây Cache 2 Tầng
+Exact response cache + Semantic cache, invalidation 
+đúng theo prompt version.
+04 Cost Governance
+Model cascading, Batch API, budget/alert/hard limit 
+— kiểm soát chi phí production.
+
+--- Slide 3 ---
+G I Ớ I  T H I Ệ U
+Nội dung chương trình
+MODUL E I I I ·  COST OPTI MIZ AT ION 03
+P HẦ N  1 Token Economics
+Tiền đi đâu, công thức nhẩm chi phí request
+P HẦ N  2 Đo trước khi Tối ưu
+Gắn nhãn mọi request, 3 lát cắt cần nhìn
+P HẦ N  3 Caching Tầng 1
+Prompt cache mở rộng + Exact response cache
+P HẦ N  4 Caching Tầng 2
+Semantic cache, false hit và cách phòng
+P HẦ N  5 Routing & Cascading
+Khác biệt cốt lõi, cascade implementation
+P HẦ N  6 Kỹ thuật khác
+Prompt compression, context trimming, Batch API
+P HẦ N  7 Cost Governance
+Budget, alert, hard limit per user
+P HẦ N  8 Hands-on
+Cache 2 tầng cho Vietnamese chatbot
+
+--- Slide 4 ---
+01
+Token Economics
+Tiền đi đâu trong 1 request
+MODUL E I I I ·  COST OPTI MIZ AT ION 04
+
+--- Slide 5 ---
+P H Ầ N  1  ·  T Ổ N G  Q U A N
+Mở rộng từ Module I, Bài 8
+MODUL E I I I ·  COST OPTI MIZ AT ION 05
+Module I Bài 8 giới thiệu 3 đòn bẩy: prompt caching, semantic caching, model routing. Bài này mở rộng sang CẤP HỆ THỐNG.
+5 mảnh ghép mới
+Token economics — tiền đi đâu, vì sao context bloat giết ngân sách.
+Đo trước khi tối ưu — cost per request/user/feature.
+Cache 2 tầng hoàn chỉnh — có invalidation đúng.
+Model cascading (khác routing) và Batch API.
+Cost governance — budget, alert, hard limit.
+Nguyên tắc xuyên suốt
+ĐO trước khi TỐI ƯU. Không tối ưu đều tay — tìm 20% tính năng chiếm 
+80% chi phí rồi mới áp kỹ thuật đúng chỗ.
+
+--- Slide 6 ---
+P H Ầ N  1  ·  C Ấ U  T R Ú C  C H I  P H Í
+Tiền đi đâu trong 1 Request
+MODUL E I I I ·  COST OPTI MIZ AT ION 06
+INPUT TOKENS (rẻ hơn):
+System prompt — Few-shot — RAG context — Lịch sử hội thoại — Câu hỏi
+OUTPUT TOKENS (đắt 3-5×):
+Câu trả lời — Reasoning / chain-of-thought
+Yếu tố Đặc điểm chi phí
+Input tokens Rẻ hơn; với prompt caching còn rẻ nữa ( –50→90% cho phần cache hit)
+Output tokens Đắt nhất — thường 3–5× giá input. Reasoning model "nghĩ" nhiều = tốn nhiều output ẩn
+Context bloat RAG lấy 10 chunk khi 3 chunk đủ; lịch sử 20 lượt khi 4 lượt đủ; tool schema lặp lại mỗi request
+Retry/self-reflection Mỗi vòng lặp agent là 1 request đầy đủ — nhân chi phí
+
+--- Slide 7 ---
+P H Ầ N  1  ·  C Ô N G  T H Ứ C
+Công thức Nhẩm Chi phí Request
+MODUL E I I I ·  COST OPTI MIZ AT ION 07
+cost_request ≈ (input_tokens × giá_in) + (output_tokens × giá_out)
+Ví dụ RAG (giá minh hoạ, USD/1M tokens: in $3, out $15):
+system 400 + few-shot 300 + context 3000 + câu hỏi 100 = 3800 input
+câu trả lời 350 output
+≈ 3800/1e6 × 3 + 350/1e6 × 15
+= $0.0114 + $0.00525
+≈ $0.0167 / request
+→ context (3000 token) chiếm ~70% chi phí input.
+Cắt còn 1500 → tiết kiệm ~35% CẢ REQUEST.
+
+--- Slide 8 ---
+P H Ầ N  1  ·  Đ O  P H Â N  B Ố
+Trước khi Tối ưu: Đo Phân bố Token
+MODUL E I I I ·  COST OPTI MIZ AT ION 08
+Log input_tokens, output_tokens, và BREAKDOWN (bao nhiêu cho context, cho history, cho system).
+Phát hiện thường gặp
+1 tính năng ÍT DÙNG nhưng context KHỔNG LỒ đang ngốn 40% hoá đơn.
+Đây chính là lý do Phần 2 nhấn mạnh việc đo theo TỪNG TÍNH NĂNG (per feature) — không chỉ nhìn tổng chi phí toàn hệ thống.
+Liên hệ trực tiếp ví dụ ở slide trước
+Context 3000 token chiếm 70% chi phí input trong ví dụ nhẩm — đây không phải trường hợp hiếm, mà là PATTERN PHỔ BIẾN cần đo để p hát hiện.
+
+--- Slide 9 ---
+02
+Đo trước khi Tối ưu
+Gắn nhãn mọi request — 3 lát cắt cần nhìn
+MODUL E I I I ·  COST OPTI MIZ AT ION 09
+
+--- Slide 10 ---
+P H Ầ N  2  ·  T R A C K E R
+Gắn nhãn Mọi Request
+MODUL E I I I ·  COST OPTI MIZ AT ION 10
+# cost/tracker.py
+import tiktoken
+PRICING = {  # USD / 1M tokens (minh hoạ - luôn tra bảng giá hiện hành)
+"claude-sonnet-5": {"in": 3.0, "out": 15.0},
+"gpt-4o-mini":     {"in": 0.15, "out": 0.60},
+}
+def record_cost(*, feature: str, user_id: str, model: str,
+usage, cache_hit: bool = False):
+p = PRICING[model]
+cost = usage.prompt_tokens/1e6*p["in"] + usage.completion_tokens/1e6*p["out"]
+metrics.emit("llm_cost_usd", cost, tags={
+"feature": feature, "model": model,
+"cache": "hit" if cache_hit else "miss"})
+metrics.emit("llm_tokens_in", usage.prompt_tokens, tags={"feature": feature})
+metrics.emit("llm_tokens_out", usage.completion_tokens, tags={"feature": feature})
+redis.incrbyfloat(f"cost:user:{user_id}:{today()}", cost)
+
+--- Slide 11 ---
+P H Ầ N  2  ·  3  L Á T  C Ắ T
+Ba Lát cắt cần nhìn
+MODUL E I I I ·  COST OPTI MIZ AT ION 11
+Lát cắt Trả lời câu hỏi Hành động
+Per feature Tính năng nào ngốn ngân sách? Tối ưu context/model cho đúng tính năng đó
+Per user Ai đang lạm dụng / cost bất thường? Rate limit, hard cap
+Per request (phân bố) p50 vs p99 chênh bao nhiêu? p99 cao = request context khổng lồ / loop agent dài
+Nguyên tắc cốt lõi
+Tìm 20% TÍNH NĂNG chiếm 80% CHI PHÍ rồi mới chọn kỹ thuật tối ưu. Đừng tối ưu đều tay — tối ưu tính năng ít dùng nhất không mang lại ROI.
+
+--- Slide 12 ---
+P H Ầ N  2  ·  P 5 0  V S  P 9 9
+Vì sao p99 quan trọng hơn Trung bình
+MODUL E I I I ·  COST OPTI MIZ AT ION 12
+Trung bình (mean) che giấu outlier — 1 vài request cực đắt có thể kéo p99 lên rất cao mà không ảnh hưởng nhiều đến mean.
+p50 (trung vị): $0.008/request   — request "bình thường"
+p99 (top 1%):   $0.045/request   — gấp 5.6× p50
+→ 1% request đang tốn GẤP NHIỀU LẦN — cần điều tra RIÊNG nhóm này
+Cách điều tra
+Xem chi tiết các request ở p99: có phải agent loop dài bất thường? Context RAG bị lấy quá nhiều chunk? User cụ thể nào lạm dụ ng?
+
+--- Slide 13 ---
+03
+Caching Tầng 1
+Prompt Cache (mở rộng) + Exact Response Cache
+MODUL E I I I ·  COST OPTI MIZ AT ION 13
+
+--- Slide 14 ---
+P H Ầ N  3  ·  P R O M P T  C A C H E
+Prompt Caching: Mở rộng cho Production
+MODUL E I I I ·  COST OPTI MIZ AT ION 14
+Cơ chế đã học ở M1 Bài 8: provider cache phần PREFIX lặp lại. Đây là 3 điểm mở rộng cho production.
+Sắp xếp: tĩnh trước, động sau
+System prompt + few-shot + tài liệu ít đổi 
+ĐẶT ĐẦU; context RAG và câu hỏi đặt CUỐI 
+→ prefix cache dùng lại được nhiều nhất.
+TTL ngắn
+Anthropic mặc định ~5 phút.
+Chỉ có lợi khi traffic đủ DÀY để request kế 
+tiếp rơi vào cửa sổ TTL.
+Invalidation khi đổi version
+Khi prompt version thay đổi, cache cũ phải 
+mất hiệu lực — xem chi tiết ở Exact -match 
+cache (slide sau).
+
+--- Slide 15 ---
+P H Ầ N  3  ·  E X A C T  C A C H E
+Exact-Match Response Cache: Khác Prompt Cache
+MODUL E I I I ·  COST OPTI MIZ AT ION 15
+Khác prompt caching (của provider, cache PHẦN prefix), đây là cache TOÀN BỘ câu trả lời cho input GIỐNG HỆT — nằm ở tầng ứng dụn g.
+# cache/exact.py
+def cache_key(prompt_name, prompt_version, model,
+rendered_prompt, params) -> str:
+raw = json.dumps({"pn": prompt_name, "pv": prompt_version,
+"m": model, "p": rendered_prompt, "params": params},
+sort_keys=True, ensure_ascii=False)
+return "resp:" + hashlib.sha256(raw.encode()).hexdigest()
+def get_or_call(prompt_name, prompt_version, model,
+rendered_prompt, params, call_fn):
+key = cache_key(prompt_name, prompt_version, model,
+rendered_prompt, params)
+if (hit := redis.get(key)) is not None:
+record_cost(feature=..., model=model,
+usage=ZERO_USAGE, cache_hit=True)
+return json.loads(hit)
+out = call_fn()
+redis.setex(key, ttl=86400, value=json.dumps(out))
+return out
+
+--- Slide 16 ---
+P H Ầ N  3  ·  I N V A L I D A T I O N
+Invalidation: prompt_version PHẢI nằm trong Cache Key
+MODUL E I I I ·  COST OPTI MIZ AT ION 16
+Đây là lỗi phổ biến nhất khi implement exact cache — liên hệ trực tiếp Prompt Registry ở Bài 1.
+Bạn promote rag_answer v2 → v3 (Bài 1)
+NẾU cache key KHÔNG chứa version:
+→ User vẫn nhận câu trả lời sinh bởi v2 trong SUỐT TTL
+NẾU cache key CÓ chứa prompt_version + model:
+→ Version mới TỰ ĐỘNG là "cache namespace" mới, bản cũ hết hạn tự nhiên
+Không cần code invalidation thủ công
+Đưa prompt_version vào key = invalidation TỰ ĐỘNG khi promote version mới. Đây là thiết kế "đúng từ đầu" thay vì phải viết lo gic xoá cache riêng.
+
+--- Slide 17 ---
+04
+Caching Tầng 2
+Semantic Cache — False Hit và Cách Phòng
+MODUL E I I I ·  COST OPTI MIZ AT ION 17
+
+--- Slide 18 ---
+P H Ầ N  4  ·  K I Ế N  T R Ú C
+Semantic Cache: Kiến trúc
+MODUL E I I I ·  COST OPTI MIZ AT ION 18
+Trả lời cũ cho câu hỏi GẦN GIỐNG (không cần giống hệt) — cơ chế đã học M1 Bài 8, đây là bổ sung cho production.
+Câu hỏi mới Embed Vector search
+trong cache
+Similarity ≥
+ngưỡng?
+HIT: $0, ~10ms Gọi LLM → Lưu
+Có Không
+Khác biệt cốt lõi với Exact Cache (Tầng 1)
+Exact cache: so khớp CHÍNH XÁC string (hash). Semantic cache: so khớp VECTOR SIMILARITY — bắt được câu diễn đạt khác nhau nhưng cùng ý 
+nghĩa. Đây chính là lý do cần ngưỡng similarity, và cũng là nguồn gốc của false hit.
+
+--- Slide 19 ---
+P H Ầ N  4  ·  F A L S E  H I T
+False Hit: 4 Rủi ro và Cách phòng
+MODUL E I I I ·  COST OPTI MIZ AT ION 19
+Rủi ro Ví dụ Phòng
+Ngưỡng quá thấp "Điều kiện THÀNH LẬP TNHH" 
+ "Điều kiện GIẢI 
+THỂ TNHH" similarity 0.86 → trả nhầm Ngưỡng cao (0.92 –0.95); tune trên tập câu hỏi thật
+Câu phủ định/thời gian "...năm 2020" vs "...năm 2024" gần nhau về 
+embedding
+Chuẩn hoá/tách entity quan trọng; không cache câu có tham số 
+ngày/số
+Ngữ cảnh hội thoại "Còn trường hợp thứ hai thì sao?" phụ thuộc lượt 
+trước Chỉ cache câu hỏi STANDALONE (sau bước rewrite)
+Cache stale Tài liệu nguồn cập nhật, câu trả lời cache đã lỗi thời TTL theo tốc độ đổi tài liệu; xoá namespace khi RAG index rebuild
+
+--- Slide 20 ---
+P H Ầ N  4  ·  V Í  D Ụ  N G U Y  H I Ể M
+Ví dụ False Hit Nguy hiểm nhất
+MODUL E I I I ·  COST OPTI MIZ AT ION 20
+Câu hỏi cache: "Điều kiện THÀNH LẬP công ty TNHH?"
+Câu hỏi mới:   "Điều kiện GIẢI THỂ công ty TNHH?"
+Similarity = 0.86   (2 câu chỉ khác 1 TỪ nhưng NGHĨA ĐỐI LẬP HOÀN TOÀN)
+Nếu ngưỡng = 0.85 → TRẢ NHẦM đáp án thành lập cho câu hỏi giải thể
+Vì sao đây là lỗi nghiêm trọng hơn Exact Cache Miss
+Exact cache miss = tốn thêm 1 lần gọi LLM (chỉ mất tiền). Semantic cache FALSE HIT = trả lời SAI cho user mà hệ thống không h ề biết — nguy hiểm 
+hơn nhiều, đặc biệt trong domain pháp lý.
+
+--- Slide 21 ---
+P H Ầ N  4  ·  Đ O  H I Ệ U  Q U Ả
+Đo Hiệu quả Semantic Cache
+MODUL E I I I ·  COST OPTI MIZ AT ION 21
+hit_rate = hits / (hits + misses)
+saving   = hit_rate × cost_trung_bình_mỗi_request
+Semantic cache chỉ đáng khi hit_rate đủ cao
+FAQ, support bot: hit_rate 20 –40% → ĐÁNG triển khai.
+Câu hỏi đa dạng: hit_rate có thể < 5% → KHÔNG ĐÁNG độ phức tạp thêm vào (false hit risk + engineering effort không bù được sa ving).
+
+--- Slide 22 ---
+05
+Routing & Cascading
+Khác biệt cốt lõi — quyết định trước hay sau
+MODUL E I I I ·  COST OPTI MIZ AT ION 22
+
+--- Slide 23 ---
+P H Ầ N  5  ·  S O  S Á N H
+Routing vs Cascading: Khác biệt Cốt lõi
+MODUL E I I I ·  COST OPTI MIZ AT ION 23
+Routing — quyết định TRƯỚC
+Query Phân loại
+dễ/khó
+Model rẻ
+Model mạnh
+Cascading — thử rồi ESCALATE
+Model rẻ
+trả lời
+Đạt ngưỡng
+tin cậy?
+Dùng luôn
+Escalate
+Routing Cascading
+Quyết định Trước khi gọi model, dựa trên QUERY Sau câu trả lời model rẻ, dựa trên OUTPUT
+Chi phí thêm 1 lần phân loại (~ms) Case khó: trả tiền CẢ HAI model
+Rủi ro Phân loại sai → model rẻ nhận câu khó Model rẻ "tự tin sai" → không escalate
+Khi nào tốt Phân biệt dễ/khó rõ ràng từ query Khó đoán độ khó trước; có tín hiệu chất lượng trên output
+
+--- Slide 24 ---
+P H Ầ N  5  ·  C A S C A D E  C O D E
+Cascade Implementation
+MODUL E I I I ·  COST OPTI MIZ AT ION 24
+# routing/cascade.py
+def answer_cascade(question: str, context: str) -> dict:
+cheap = call("gpt-4o-mini", question, context)
+if _confident(cheap) and _passes_guardrails(cheap):
+metrics.emit("cascade_escalate", 0)
+return cheap
+metrics.emit("cascade_escalate", 1)
+strong = call("claude-sonnet-5", question, context)
+return strong
+def _confident(resp) -> bool:
+# tín hiệu: model không nói "không chắc/không tìm thấy",
+# logprobs cao nếu có, hoặc self-rating >= 4
+return "không tìm thấy" not in resp["text"].lower()
+Ghi nhớ
+metrics.emit("cascade_escalate", ...) — đây chính là dữ liệu cho slide sau: đo tỉ lệ escalate để biết cascade có đáng dùng không .
+
+--- Slide 25 ---
+P H Ầ N  5  ·  T Ỉ  L Ệ  E S C A L A T E
+Đo Tỉ lệ Escalate: Khi nào Cascade "Lỗ"
+MODUL E I I I ·  COST OPTI MIZ AT ION 25
+escalate_rate = escalate_count / total_requests
+Nếu 70% case phải escalate → Cascade đang LỖ
+Trả 2 LẦN TIỀN cho PHẦN LỚN traffic (gọi model rẻ rồi vẫn phải gọi model mạnh) — tệ hơn nhiều so với chỉ dùng thẳng model mạnh n gay từ đầu.
+Hành động: chuyển sang Routing (quyết định trước, không trả 2 lần) hoặc dùng thẳng model mạnh.
+
+--- Slide 26 ---
+06
+Kỹ thuật khác
+Prompt Compression, Context Trimming, Batch API
+MODUL E I I I ·  COST OPTI MIZ AT ION 26
+
+--- Slide 27 ---
+P H Ầ N  6  ·  C O M P R E S S I O N
+4 Kỹ thuật Prompt Compression & Context Trimming
+MODUL E I I I ·  COST OPTI MIZ AT ION 27
+Kỹ thuật Cách làm Lưu ý
+Trim RAG context Rerank rồi chỉ giữ top -k thật liên quan (k=3 thay 10); cắt 
+chunk còn phần cốt lõi
+Đo lại faithfulness/recall — cắt quá tay làm rớt chất 
+lượng
+Nén lịch sử hội thoại Tóm tắt lượt cũ thành 1 đoạn ngắn, giữ 2 –3 lượt gần nhất Xem M2 Bài 3 — context compression
+Bỏ few-shot khi model đủ mạnh Model mới thường không cần 5 ví dụ; thử 0 –2 shot + eval So điểm eval trước/sau
+Prompt compression tự động 
+(LLMLingua) Model nhỏ nén prompt, giữ token "quan trọng" Thêm 1 bước xử lý; hợp lý khi prompt rất dài và ổn 
+định
+
+--- Slide 28 ---
+P H Ầ N  6  ·  B A T C H  A P I
+Batch API: Giảm ~50% cho Workload Offline
+MODUL E I I I ·  COST OPTI MIZ AT ION 28
+Với workload KHÔNG CẦN REALTIME (eval hàng loạt, tiền xử lý tài liệu, sinh embedding/nhãn).
+Cơ chế
+Gửi tập request dạng FILE, provider xử lý bất đồng bộ trong cửa sổ 
+(thường ≤ 24h).
+Giá thường GIẢM ~50% so với API đồng bộ.
+Dùng cho
+Chạy FULL golden set nightly (Bài 2).
+Backfill phân loại.
+Sinh dataset synthetic.
+Liên hệ trực tiếp Bài 2 (Eval Pipelines)
+Full golden set 100 -300 case chạy nightly — đây CHÍNH LÀ trường hợp lý tưởng cho Batch API: không cần kết quả ngay lập tức, khối lượng lớn, chạy 
+định kỳ.
+
+--- Slide 29 ---
+P H Ầ N  6  ·  B A T C H  C O D E
+Batch API: Cấu trúc Request
+MODUL E I I I ·  COST OPTI MIZ AT ION 29
+# batch/submit.py
+batch_input = [
+{"custom_id": c["id"], "method": "POST",
+"url": "/v1/chat/completions",
+"body": {"model": "gpt-4o-mini",
+"messages": build_messages(c)}}
+for c in cases
+]
+# ghi JSONL, upload, tạo batch job, poll trạng thái, tải kết quả
+custom_id để map kết quả về đúng case
+Vì xử lý bất đồng bộ và có thể không theo thứ tự, custom_id là cách DUY NHẤT để biết kết quả trả về ứng với case nào trong tậ p gốc.
+
+--- Slide 30 ---
+07
+Cost Governance
+Budget, Alert, Hard Limit per User
+MODUL E I I I ·  COST OPTI MIZ AT ION 30
+
+--- Slide 31 ---
+P H Ầ N  7  ·  B U D G E T
+Budget & Alert theo Ngưỡng %
+MODUL E I I I ·  COST OPTI MIZ AT ION 31
+# cost/budget.py
+MONTHLY_BUDGET_USD = 800
+ALERT_THRESHOLDS = [0.5, 0.8, 1.0]   # 50% / 80% / 100%
+def check_budget():
+spent = sum_month_to_date()
+projected = spent / days_elapsed() * days_in_month()
+for t in ALERT_THRESHOLDS:
+if spent >= MONTHLY_BUDGET_USD * t and not alerted(t):
+alert(f"Chi phí LLM đạt {t:.0%} ngân sách tháng "
+f"(${spent:.0f}/${MONTHLY_BUDGET_USD}). "
+f"Dự phóng cuối tháng: ${projected:.0f}.")
+mark_alerted(t)
+
+--- Slide 32 ---
+P H Ầ N  7  ·  H A R D  L I M I T
+Hard Limit per User
+MODUL E I I I ·  COST OPTI MIZ AT ION 32
+def guard_user_budget(user_id: str, daily_cap_usd: float = 2.0):
+spent = float(redis.get(f"cost:user:{user_id}:{today()}") or 0)
+if spent >= daily_cap_usd:
+raise BudgetExceeded(
+f"Vượt hạn mức ngày (${daily_cap_usd}). Thử lại vào ngày mai.")
+Khác biệt với Budget & Alert
+Budget & Alert (slide trước): giám sát TOÀN HỆ THỐNG, chỉ CẢNH BÁO, không chặn.
+Hard Limit: áp dụng PER USER, THỰC SỰ CHẶN request khi vượt hạn mức — bảo vệ khỏi 1 user lạm dụng làm cạn ngân sách chung.
+
+--- Slide 33 ---
+P H Ầ N  7  ·  D A S H B O A R D
+Bảng Theo dõi Cost Governance
+MODUL E I I I ·  COST OPTI MIZ AT ION 33
+Cần theo dõi Tần suất Ngưỡng cảnh báo
+Tổng chi phí ngày/tháng Realtime + báo cáo ngày > 120% dự phóng
+Cost per feature Ngày Feature tăng > 50% tuần -trên-tuần
+Cost per request (p50, p99) Ngày p99 > 5× p50
+Cache hit rate (tầng 1 + 2) Ngày Tụt đột ngột (cache bị vô hiệu do đổi key?)
+Tỉ lệ escalate của cascade Ngày > 50%
+Ghi nhớ
+Cost spike là 1 loại incident — xử lý (phát hiện → khoanh vùng → mitigate) là playbook riêng ở Bài 7 (Observability & Guardrails ).
+
+--- Slide 34 ---
+08
+Hands-on
+MODUL E I I I ·  COST OPTI MIZ AT ION 34
+
+--- Slide 35 ---
+P H Ầ N  8  ·  B Ư Ớ C  1
+Bước 1 — Đo Baseline
+MODUL E I I I ·  COST OPTI MIZ AT ION 35
+Việc cần làm
+Chuẩn bị tập replay: 200 câu hỏi (trộn ~30% trùng/gần giống để mô phỏng FAQ).
+Gắn record_cost() vào đường gọi LLM. Chạy replay KHÔNG CACHE.
+Ghi: tổng cost, cost/request p50/p99, token in/out trung bình, breakdown context.
+30% câu trùng/gần giống không phải ngẫu nhiên
+Đây là thiết kế CÓ CHỦ ĐÍCH để mô phỏng traffic thật (FAQ pattern) — nếu 200 câu hoàn toàn khác nhau, không có cách nào đo được cache hit rate 
+có ý nghĩa ở Bước 2 -3.
+
+--- Slide 36 ---
+P H Ầ N  8  ·  B Ư Ớ C  2
+Bước 2 — Tầng 1: Exact Response Cache
+MODUL E I I I ·  COST OPTI MIZ AT ION 36
+Việc cần làm
+cache_key gồm prompt_name, prompt_version, model, rendered_prompt, params.
+Redis setex TTL 24h. Chạy lại replay → đo hit rate, cost mới.
+Bump prompt version → xác nhận cache TỰ "RESET" (không trả câu cũ).
+Bước xác nhận quan trọng nhất
+"Bump prompt version → xác nhận cache tự reset" chính là kiểm chứng thực tế cho nguyên tắc Invalidation đã học ở Phần 3 — không chỉ tin lý 
+thuyết, phải TỰ TAY verify.
+
+--- Slide 37 ---
+P H Ầ N  8  ·  B Ư Ớ C  3
+Bước 3 — Tầng 2: Semantic Cache
+MODUL E I I I ·  COST OPTI MIZ AT ION 37
+Việc cần làm
+Embed câu hỏi (sau bước rewrite → standalone), vector store nhỏ (FAISS/Redis).
+Ngưỡng khởi đầu 0.93; chạy replay, soát 10 hit ngẫu nhiên xem có false hit.
+Tune ngưỡng; loại câu có tham số ngày/số khỏi semantic cache.
+"Soát 10 hit ngẫu nhiên" là bước không thể bỏ qua
+Đây chính là cách duy nhất phát hiện false hit (Phần 4) trong thực tế — không có metric tự động nào thay thế được việc CON NGƯỜI đọc qua và xác 
+nhận câu trả lời cache có thực sự đúng ngữ cảnh.
+
+--- Slide 38 ---
+P H Ầ N  8  ·  B Ư Ớ C  4
+Bước 4 — Báo cáo So sánh
+MODUL E I I I ·  COST OPTI MIZ AT ION 38
+Cấu hình Tổng cost Cost/req Hit rate Ghi chú
+Không cache ... ... – baseline
++ Tầng 1 ... ... ...%
++ Tầng 1 & 2 ... ... ...% false hit: .../10
+Bảng này là DELIVERABLE chính của Hands -on
+So sánh trên CÙNG 1 tập replay là điều kiện bắt buộc để kết luận có ý nghĩa — nếu dùng tập câu hỏi khác nhau cho mỗi cấu hình, k hông thể so sánh 
+công bằng. Đây chính là nguyên tắc "đo trước khi tối ưu" (Phần 2) áp dụng thực tế.
+
+--- Slide 39 ---
+P H Ầ N  8  ·  B Ư Ớ C  5
+Bước 5 (mở rộng) — Cascade
+MODUL E I I I ·  COST OPTI MIZ AT ION 39
+Việc cần làm
+Thêm answer_cascade(): gpt -4o-mini trước, escalate sang claude -sonnet-5 khi output nói "không tìm thấy" hoặc self -rating < 4.
+Chạy replay (cache miss only), đo tỉ lệ escalate + cost so với dùng thẳng model mạnh.
+"Cache miss only" — vì sao?
+Cascade chỉ có ý nghĩa cho request CHƯA CÓ trong cache — nếu tính cả cache hit, tỉ lệ escalate sẽ bị pha loãng sai lệch, không p hản ánh đúng hiệu 
+quả thực của cascade trên phần traffic "khó" thực sự cần gọi LLM.
+
+--- Slide 40 ---
+P H Ầ N  8  ·  C H E C K L I S T
+Tiêu chí Hoàn thành Hands-on
+MODUL E I I I ·  COST OPTI MIZ AT ION 40
+– Có số cost baseline với breakdown token.
+– Cache key chứa prompt_version → bump version không trả câu cũ.
+– Semantic cache có kiểm false hit thủ công + ngưỡng đã tune.
+– Bảng so sánh cost trước/sau trên CÙNG tập replay.
+– (Mở rộng) tỉ lệ escalate của cascade < 50% hoặc kết luận rõ cascade không đáng.
+
+--- Slide 41 ---
+T Ổ N G  K Ế T
+Vòng lặp Cost Optimization Hoàn chỉnh
+MODUL E I I I ·  COST OPTI MIZ AT ION 41
+Request → Tầng 1: exact cache? →hit→ Trả lời $0
+→miss→ Tầng 2: semantic cache? →hit→ Trả lời $0
+→miss→ Routing/Cascade
+→ Gọi LLM
+(tĩnh trước, động sau)
+→ record_cost per feature/user
+→ Ghi vào 2 tầng cache
+→ Budget/hard limit check
+Kết nối với các bài khác
+Bài 1 (Prompt Management): prompt_version là thành phần bắt buộc trong cache key. Bài 2 (Eval Pipelines): full golden set chạ y qua Batch API. Bài 
+7 (Observability): cost spike xử lý như 1 incident.
+
+--- Slide 42 ---
+T Ổ N G  K Ế T
+Tóm tắt bài học
+MODUL E I I I ·  COST OPTI MIZ AT ION 42
+Kỹ thuật Khi nào dùng
+Đo token/cost per feature LUÔN — trước mọi tối ưu
+Prompt caching (provider) Prefix dài lặp lại; sắp xếp tĩnh→động
+Exact response cache Input lặp lại y hệt; key phải chứa prompt_version + model
+Semantic cache FAQ/support, hit rate > ~20%; ngưỡng cao + loại câu có tham số
+Routing Phân biệt dễ/khó rõ từ query
+Cascading Khó đoán độ khó trước; theo dõi tỉ lệ escalate
+Batch API Workload offline (eval, backfill) — giảm ~50% giá
+Budget + hard limit Alert theo % ngân sách; cap ngày per user; cost spike = incident
+
+--- Slide 43 ---
+H Ỏ I  &  Đ Á P
+Q & A
+Câu hỏi về Token Economics, Caching, Cascading, hay Cost Governance đều hoan nghênh.
+MODUL E I I I ·  COST OPTI MIZ AT ION 43
+
+--- Slide 44 ---
+M O C K  I N T E R V I E W  ·  T O K E N  E C O N O M I C S
+Câu hỏi phỏng vấn — Token Economics & Đo lường
+MODUL E I I I ·  COST OPTI MIZ AT ION 44
+Q1
+Giải thích vì sao output tokens đắt hơn input tokens 3 -5×. Điều này ảnh hưởng gì đến thiết kế prompt cho reasoning model?
+Q2
+Hệ thống của bạn có cost trung bình $0.017/request, nhưng p99 là $0.09/request. Bạn điều tra theo hướng nào?
+Q3
+Nêu 3 lát cắt cần nhìn khi đo cost. Với 1 feature mới ra mắt, bạn ưu tiên đo lát cắt nào trước?
+Q4
+"Tìm 20% tính năng chiếm 80% chi phí" — thiết kế 1 dashboard cụ thể để phát hiện điều này.
+Q5
+Context 3000 token chiếm 70% chi phí input trong ví dụ bài học. Đề xuất 2 cách giảm context này mà không làm giảm chất lượng RAG.
+
+--- Slide 45 ---
+M O C K  I N T E R V I E W  ·  C A C H I N G
+Câu hỏi phỏng vấn — Cache 2 Tầng
+MODUL E I I I ·  COST OPTI MIZ AT ION 45
+Q1
+Phân biệt Prompt Caching (provider) và Exact Response Cache (application). Chúng có thể dùng CÙNG LÚC không? Giải thích.
+Q2
+Cache key không chứa prompt_version. Mô tả cụ thể lỗi sẽ xảy ra khi bạn promote prompt version mới.
+Q3
+Semantic cache có ngưỡng similarity 0.85 giữa 2 câu hỏi trái nghĩa. Đề xuất 2 cách phát hiện và ngăn loại false hit này.
+Q4
+Semantic cache cho FAQ bot có hit_rate 35%, cho chatbot tư vấn phức tạp có hit_rate 4%. Bạn quyết định triển khai ở đâu và vì sao?
+Q5
+Thiết kế cache 2 tầng cho chatbot đặt vé máy bay — nơi câu hỏi có tham số ngày/giờ rất thường xuyên. Semantic cache có rủi ro gì đặc thù ở 
+đây?
+
+--- Slide 46 ---
+M O C K  I N T E R V I E W  ·  C A S C A D I N G  &  G O V E R N A N C E
+Câu hỏi phỏng vấn — Cascading & Cost Governance
+MODUL E I I I ·  COST OPTI MIZ AT ION 46
+Q1
+So sánh Routing và Cascading. Với hệ thống có traffic dễ/khó khó phân biệt trước, bạn chọn cái nào?
+Q2
+Cascade có tỉ lệ escalate 75%. Giải thích vì sao đây là dấu hiệu "cascade đang lỗ" và đề xuất 2 hướng xử lý.
+Q3
+Phân biệt Budget & Alert (mục 7a) với Hard Limit per user (mục 7b). Vì sao cần cả 2, không chỉ 1?
+Q4
+Batch API giảm ~50% giá nhưng có độ trễ tới 24h. Liệt kê 3 workload phù hợp và 2 workload KHÔNG phù hợp dùng Batch API.
+Q5
+Cost tháng này dự phóng vượt 130% ngân sách vào ngày 15. Thiết kế quy trình phản ứng theo playbook "cost spike = incident".

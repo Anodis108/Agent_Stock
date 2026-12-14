@@ -1,0 +1,782 @@
+--- Slide 1 ---
+L L M  E n g i n e e r
+LLM APIs Hands-on
+Bài 1
+Chat Completions · Parameters · Streaming · Rate Limits · Prompting · Structured Outputs · Function Calling
+
+--- Slide 2 ---
+Mục tiêu buổi học
+Sau buổi học này, bạn có thể:
+• Gọi LLM API qua chat completions và kiểm soát output bằng parameters (temperature, 
+max_completion_tokens, top_p)
+• Áp dụng các kỹ thuật prompting: zero-shot, few-shot, CoT, role prompting
+• Ép buộc structured output theo schema với Pydantic
+• Xây dựng function calling cho phép LLM tương tác với hệ thống bên ngoài
+• Đưa LLM lên production: streaming, xử lý rate limits với exponential backoff và API key rotation
+
+--- Slide 3 ---
+Nội dung buổi học
+01 Chat Completions Cấu trúc cơ bản, messages, roles
+02 Parameters Quan Trọng Temperature, max_completion_tokens, top_p...
+03 Prompt Patterns Zero-shot, Few-shot, CoT, Role prompting
+04 Structured Outputs Pydantic + OpenAI, field validators
+05 Function Calling Tool use, parallel calls, agent foundation
+06 Production & Scaling Streaming, rate limits, key rotation
+
+--- Slide 4 ---
+01
+Chat Completions
+Endpoint cốt lõi của mọi LLM API
+
+--- Slide 5 ---
+0 1  ·  C H A T  C O M P L E T I O N S
+Chat Completions - Khái niệm
+Mọi LLM API (OpenAI, Anthropic, Gemini...) đều xoay quanh một endpoint chính:
+chat.completions.create( messages ) → assistant message
+Đặc điểm:
+• Nhận vào một danh sách messages có thứ tự (conversation history)
+• Stateless - mỗi request phải gửi toàn bộ context
+• Trả về message của assistant (text, tool call, hoặc cả hai)
+• API có dạng tương tự nhau giữa các provider (OpenAI -compatible format)
+
+--- Slide 6 ---
+0 1  ·  C H A T  C O M P L E T I O N S
+Code Demo - Gọi API cơ bản
+from openai import OpenAI
+client = OpenAI()   # đọc OPENAI_API_KEY từ env
+response = client.chat.completions.create(
+model="gpt-4o-mini",
+messages=[
+{"role": "system",  "content": "Ban la tro ly huu ich."},
+{"role": "user",    "content": "Giai thich RAG trong 2 cau."}
+]
+)
+print(response.choices[0].message.content)
+response.choices[0].message.content  →  chuỗi text trả về từ model
+
+--- Slide 7 ---
+0 1  ·  C H A T  C O M P L E T I O N S
+Cấu trúc Messages - Các Role
+Mỗi message trong danh sách gồm hai trường: role và content.
+Role Mục đích Ghi chú
+system Thiết lập persona, quy tắc, ngữ cảnh cho toàn cuộc hội thoại Chỉ có một, đặt đầu tiên
+user Input từ người dùng Có thể có nhiều lần xen kẽ
+assistant Phản hồi của model - dùng để xây dựng few-shot hoặc history Model tạo ra, hoặc hard-code
+tool Kết quả thực thi của function call Dùng trong function callingmessages = [
+{"role": "system",    "content": "Ban la chuyen gia phan tich du lieu."},
+{"role": "user",      "content": "Mo ta dataset nay."},
+{"role": "assistant", "content": "Dataset co 1000 dong va 12 cot..."},  # few-shot
+{"role": "user",      "content": "Cot nao co gia tri null?"},
+]
+
+--- Slide 8 ---
+02
+Parameters Quan Trọng
+Kiểm soát hành vi của model qua API call
+
+--- Slide 9 ---
+0 2  ·  P A R A M E T E R S
+LLM Hoạt Động Như Thế Nào?
+Để hiểu tại sao các parameters ảnh hưởng đến output, cần hiểu cơ chế sinh text của LLM.
+Autoregressive Model - sinh từng token một:
+Input:  "Hà Nội là thủ đô của"
+↓
+[LLM xử lý toàn bộ context]
+↓
+P("Việt Nam") = 0.82   ← cao nhất
+P("đất nước") = 0.07
+P("một")      = 0.04
+P("nước")     = 0.03
+P(...)        = 0.04
+↓
+Chọn token → "Việt Nam"
+↓
+Lặp lại với context mới: "Hà Nội là thủ đô của Việt Nam"
+Mỗi bước: model tính xác suất cho toàn bộ vocabulary (~50k –200k tokens) rồi chọn một token. Parameters kiểm soát bước 
+chọn này.
+
+--- Slide 10 ---
+0 2  ·  P A R A M E T E R S
+Từ Logits Đến Token - Nơi Parameters Tác Động
+Pipeline mỗi bước sinh token:
+1. Neural network → logits (điểm thô, vô hạn)
+logits = [2.1,  0.8,  -0.5,  1.9,  ...]
+2. Chia cho temperature T → điều chỉnh độ sharp
+logits / T:
+T=0.1 → [21.0, 8.0, -5.0, 19.0]  # rất nhọn
+T=1.0 → [2.1,  0.8, -0.5,  1.9]  # giữ nguyên
+T=2.0 → [1.05, 0.4, -0.25, 0.95] # phẳng hơn
+3. Softmax → probability distribution (tổng = 1.0)
+P = softmax(logits / T)
+4. top_p → cắt bỏ các token đuôi xác suất thấp
+chỉ giữ lại nhóm nhỏ nhất có tổng P >= top_p
+5. Sample → chọn token theo phân phối còn lại
+Parameter Can thiệp ở 
+bước Hiệu quả
+temp thấp Bước 2 - làm 
+nhọn phân phối
+Luôn chọn token xác suất 
+cao → deterministic
+temp cao
+Bước 2 - làm 
+phẳng phân 
+phối
+Token xác suất thấp có cơ 
+hội xuất hiện → sáng tạo
+top_p Bước 4 - cắt bỏ 
+đuôi dài
+Loại token rất không 
+likely, giữ sampling trong 
+vùng hợp lý
+
+--- Slide 11 ---
+0 2  ·  P A R A M E T E R S
+Tổng quan Parameters
+Parameter Kiểm soát Mặc định
+temperature Mức độ ngẫu nhiên trong output 1.0
+max_completion_tokens Số token tối đa trong output (thay max_tokens) Phụ thuộc model
+top_p Nucleus sampling - nhóm token được xét 1.0
+frequency_penalty Phạt token xuất hiện nhiều lần 0.0
+presence_penalty Khuyến khích đề cập chủ đề mới 0.0
+seed Cố định kết quả (reproducibility) Không đặt
+Lưu ý: Không nên điều chỉnh đồng thời temperature và top_p - cả hai kiểm soát tính ngẫu nhiên theo cơ chế khác nhau.
+
+--- Slide 12 ---
+0 2  ·  P A R A M E T E R S
+Temperature
+Kiểm soát mức độ ngẫu nhiên khi model chọn token tiếp theo.
+Giá trị Hành vi Dùng khi nào
+0.0 Deterministic - luôn chọn token có xác suất cao nhất Code generation, fact extraction, structured 
+output
+0.3–0.7 Cân bằng giữa nhất quán và sáng tạo Chatbot, summarization, Q&A
+0.8–1.0 Sáng tạo, đa dạng, đôi khi bất ngờ Brainstorming, creative writing
+Temperature không ảnh hưởng đến "độ thông minh" - chỉ ảnh hưởng đến tính ngẫu nhiên. Model vẫn có thể cho output 
+sai dù temperature = 0.
+response = client.chat.completions.create(
+model="gpt-4o-mini",
+messages=[{"role": "user", "content": "Viet code sap xep mang."}],
+temperature=0.0,    # deterministic cho code
+)
+
+--- Slide 13 ---
+0 2  ·  P A R A M E T E R S
+max_completion_tokens
+Giới hạn số token trong output. Một token ≈ 0.75 từ (tiếng Anh) hoặc 1-2 ký tự (tiếng Việt).
+• Kiểm soát chi phí - billing theo số token (input + output)
+• Tránh output bị cắt giữa chừng - đặt đủ lớn cho task cụ thể
+• Buộc model trả lời ngắn gọn khi cần (ví dụ: classification task)
+max_tokens đã deprecated. Dùng max_completion_tokens cho Chat Completions - bắt buộc với các model reasoning (o1, o3, 
+o4-mini), và tính cả reasoning tokens ẩn. (Responses API / GPT-5 dùng max_output_tokens.)
+response = client.chat.completions.create(
+model="gpt-4o-mini",
+messages=[{"role": "user", "content": "Tom tat RAG."}],
+temperature=0.2,
+max_completion_tokens=150,   # gioi han output (thay cho max_tokens)
+)
+# Kiem tra xem co bi cat khong
+finish_reason = response.choices[0].finish_reason
+# "stop"   → kết thúc tự nhiên
+# "length" → bị cắt do dat gioi han token
+
+--- Slide 14 ---
+0 2  ·  P A R A M E T E R S
+top_p - Nucleus Sampling
+Thay vì xét toàn bộ vocabulary, model chỉ chọn token từ nhóm nhỏ nhất có tổng xác suất tích lũy >= top_p.
+Token tiep theo:
+"meo"  : 0.50
+"cho"  : 0.30  ─┐
+"chim" : 0.10  ─┤  top_p = 0.9 → chi xet {"meo", "cho", "chim"}
+"ca"   : 0.05  ─┘  (tong 0.9) - loai bo "ca", "ran"...
+"ran"  : 0.05
+Giá trị top_p Hành vi
+1.0 Xét toàn bộ phân phối (mặc định, không lọc)
+0.9 Cân bằng - loại bỏ các token đuôi xác suất thấp
+0.1–0.3 Rất tập trung, gần như deterministic
+Khuyến nghị: Chỉ điều chỉnh một trong hai (temperature hoặc top_p). Giữ cái còn lại ở mặc định.
+
+--- Slide 15 ---
+0 2  ·  P A R A M E T E R S
+Các Parameters Khác
+Parameter Mô tả Giá trị Khi nào dùng
+frequency_penalty Phạt token xuất hiện nhiều lần → giảm lặp từ 0.0–2.0 Output dài, tránh lặp ngôn 
+ngữ
+presence_penalty Khuyến khích model đề cập các chủ đề mới 0.0–2.0 Brainstorming, mở rộng ý 
+tưởng
+seed Cố định kết quả để reproducibility (best-
+effort) Integer Testing, debugging, so sánh 
+output
+stop Dừng generation khi gặp chuỗi ký tự chỉ định string[] Structured output, parser-
+friendly
+n Số lượng completions trả về mỗi request 1–∞ Sampling nhiều phương án, 
+rankingresponse = client.chat.completions.create(
+model="gpt-4o-mini",
+messages=messages,
+frequency_penalty=0.5,   # giam lap tu ngu
+seed=42,                  # ket qua co the tai tao
+stop=["\n\n"],           # dung khi gap dong trong
+)
+
+--- Slide 16 ---
+03
+Prompt Patterns
+Zero-shot · Few-shot · Chain-of-Thought · Role Prompting
+
+--- Slide 17 ---
+0 3  ·  P R O M P T  P A T T E R N S
+Bốn Prompt Patterns Chính
+01
+Zero-shot
+Không có ví dụ. Chỉ mô tả task. Phù hợp khi task đơn giản, rõ ràng.
+02
+Few-shot
+Cung cấp 2–5 ví dụ input→output. Định hướng format, tone, style.
+03
+Chain-of-Thought
+Yêu cầu model suy nghĩ từng bước. Tăng độ chính xác với reasoning task.
+04
+Role Prompting
+Gán persona cụ thể. Định hướng domain expertise và tone.
+
+--- Slide 18 ---
+0 3  ·  P R O M P T  P A T T E R N S
+Zero-shot Prompting
+Không cung cấp ví dụ - chỉ mô tả task rõ ràng. Model dựa vào training để thực hiện.
+prompt = """Phan loai sentiment cua review sau thanh:
+Tich cuc / Tieu cuc / Trung lap.
+Review: "San pham on nhung giao hang cham qua."
+Sentiment:"""
+Khi nào phù hợp:
+• Task đơn giản, ngôn ngữ tự nhiên (dịch, tóm tắt, phân loại đơn giản)
+• Model đã được fine-tune trên task tương tự (instruction-tuned models)
+• Prototyping nhanh trước khi tối ưu với few-shot
+Nếu zero-shot cho kết quả không ổn định, bước tiếp theo là thêm examples (few-shot) trước khi thay đổi model.
+
+--- Slide 19 ---
+0 3  ·  P R O M P T  P A T T E R N S
+Few-shot Prompting
+Cung cấp 2–5 ví dụ (input → output) trước câu hỏi thực để định hướng format và style.
+prompt = """Phan loai sentiment:
+Review: "Chat luong tuyet voi, se mua lai!"    -> Tich cuc
+Review: "Hang kem chat luong, that vong."      -> Tieu cuc
+Review: "Binh thuong, khong co gi dac biet."   -> Trung lap
+Review: "Thiet ke dep nhung pin yeu."          -> """
+Khi nào phù hợp:
+• Task có format output cụ thể (JSON, bảng, tag)
+• Cần định hướng tone hoặc style đặc biệt
+• Zero-shot không đủ nhất quán cho task cụ thể
+
+--- Slide 20 ---
+0 3  ·  P R O M P T  P A T T E R N S
+Few-shot - Chọn Examples Tốt
+Chất lượng examples ảnh hưởng trực tiếp đến chất lượng output.
+Nguyên tắc Giải thích
+Đa dạng Examples nên bao phủ nhiều trường hợp, đặc 
+biệt edge cases
+Đại diện Mỗi label/class nên có ít nhất 1 example
+Thứ tự quan 
+trọng
+Example gần nhất thường có trọng số cao 
+hơn (recency bias)
+Nhất quán 
+format
+Input/output của tất cả examples phải cùng 
+cấu trúc
+Giới hạn số 
+lượng
+2–5 examples thường đủ; quá nhiều tiêu tốn 
+token và context
+# Sap xep examples: de truoc, kho sau
+# (Model tiep nhan tot hon khi gradient tu easy 
+den hard)
+examples = [
+("Chat luong tuyet voi, se mua lai!", "Tich 
+cuc"),   # ro rang
+("Giao hang cham, dong goi te.", "Tieu 
+cuc"),        # ro rang
+("Thiet ke dep nhung pin yeu.", "Trung 
+lap"),        # edge case
+]
+
+--- Slide 21 ---
+0 3  ·  P R O M P T  P A T T E R N S
+Chain-of-Thought (CoT) - Khái niệm
+Yêu cầu model "suy nghĩ từng bước" trước khi đưa ra câu trả lời. Cải thiện đáng kể độ chính xác với reasoning 
+tasks.
+Tại sao CoT hiệu quả:
+• Model dành nhiều token computation hơn cho quá trình suy luận
+• Các bước trung gian giúp model tránh shortcut reasoning sai
+• Output có thể kiểm tra và debug từng bước
+Hai dạng CoT:
+Dạng Cách áp dụng Ưu điểm
+Zero-shot CoT Thêm "Hãy suy nghĩ từng bước" vào prompt Đơn giản, không cần examples
+Few-shot CoT Cung cấp examples có kèm chain of thought Kiểm soát format suy luận tốt hơn
+Phù hợp nhất với: bài toán toán học, logic, multi -step reasoning, code debugging, phân tích phức tạp.
+
+--- Slide 22 ---
+0 3  ·  P R O M P T  P A T T E R N S
+CoT - Ví dụ Code
+Zero-shot CoT - thêm một câu trigger vào cuối prompt:
+prompt = """Giai bai toan sau, hay suy nghi tung buoc.
+Neu mot cua hang ban 150 san pham/ngay, moi san pham lai 12,000d,
+sau bao nhieu ngay cua hang lai duoc 5,400,000d?
+Hay suy nghi tung buoc truoc khi tra loi."""
+Few-shot CoT - examples có kèm reasoning:
+prompt = """Q: Nam co 5 tao, cho Lan 2 qua. Con lai bao nhieu?
+A: Nam bat dau voi 5 tao. Cho Lan 2: 5 - 2 = 3. Dap an: 3 qua.
+Q: Mot xe chay 60 km/h trong 2.5 gio. Di duoc bao xa?
+A:"""
+
+--- Slide 23 ---
+0 3  ·  P R O M P T  P A T T E R N S
+Role Prompting
+Gán persona cụ thể cho model qua system prompt để định hướng tone, style và domain expertise.
+messages = [
+{
+"role": "system",
+"content": """Ban la chuyen gia phap ly Viet Nam voi 20 nam kinh nghiem
+ve luat doanh nghiep. Tra loi chinh xac, trich dan dieu luat khi co the,
+va luon khuyen nghi tham khao luat su cho cac vu viec cu the."""
+},
+{
+"role": "user",
+"content": "Dieu kien de thanh lap cong ty TNHH 2 thanh vien la gi?"
+}
+]
+Best practices:
+• Cụ thể hoá persona: "chuyên gia X với Y năm kinh nghiệm về Z" - không chỉ "chuyên gia"
+• Định nghĩa rõ format output mong muốn trong system prompt
+• Kết hợp với few-shot để kiểm soát chặt hơn cả nội dung lẫn format
+
+--- Slide 24 ---
+04
+Structured Outputs với Pydantic
+Ép buộc output theo schema định trước
+
+--- Slide 25 ---
+0 4  ·  S T R U C T U R E D  O U T P U T S
+Vấn đề với Text Tự Do
+Mặc định LLM trả về text tự do - khó parse, không đáng tin cậy về format.
+# Output co the la:
+"Sentiment: Tieu cuc. Diem: 2/5."
+"2/5 - Tieu cuc"
+"{"sentiment": "negative", "score": 2}"   # may khi
+"Da phan tich: tieu cuc (2 sao)"          # khong nhat quan
+Hệ quả:
+• Phải viết regex hoặc parser phức tạp - dễ hỏng khi model thay đổi
+• Pipeline downstream nhận dữ liệu không nhất quán gây lỗi runtime
+• Không type-safe - không có autocomplete, không phát hiện lỗi sớm
+Giải pháp: Structured Outputs với Pydantic - schema được enforce ở model level.
+
+--- Slide 26 ---
+0 4  ·  S T R U C T U R E D  O U T P U T S
+Code - Structured Outputs với Pydantic
+from pydantic import BaseModel
+from openai import OpenAI
+class ProductReview(BaseModel):
+sentiment:   str        # "positive" | "negative" | "neutral"
+score:       int        # 1-5
+key_points:  list[str]  # cac diem chinh
+summary:     str        # tom tat ngan
+client = OpenAI()
+completion = client.beta.chat.completions.parse(
+model="gpt-4o-mini",
+messages=[
+{"role": "system", "content": "Phan tich review san pham."},
+{"role": "user",   "content": "Pin trau, camera dep nhung gia hoi cao."}
+],
+response_format=ProductReview,   # truyen Pydantic class
+)
+result = completion.choices[0].message.parsed
+print(result.sentiment)    # "neutral"
+print(result.score)        # 3
+print(result.key_points)   # ["pin trau", "camera dep", "gia cao"]
+
+--- Slide 27 ---
+0 4  ·  S T R U C T U R E D  O U T P U T S
+Pydantic Validators
+Thêm constraint và validation trực tiếp trên schema - model buộc phải tuân thủ.
+from pydantic import BaseModel, Field, field_validator
+class AnalysisResult(BaseModel):
+category: str  = Field(description="Danh muc san pham")
+score:    int  = Field(ge=1, le=5, description="Diem danh gia 1-5")
+tags: list[str] = Field(max_length=5, description="Toi da 5 tags")
+@field_validator("category")
+def validate_category(cls, v):
+allowed = ["electronics", "fashion", "food", "other"]
+if v not in allowed:
+raise ValueError(f"Phai la mot trong: {allowed}")
+return v
+Lợi ích của Structured Outputs:
+• Không cần regex hay try/except JSON - schema được enforce tự động
+• Type-safe - IDE hỗ trợ autocomplete và phát hiện lỗi compile-time
+• Field validators kiểm tra giá trị nằm trong khoảng hợp lệ (ge, le, max_length)
+
+--- Slide 28 ---
+05
+Function Calling
+Cho phép LLM tương tác với hệ thống bên ngoài
+
+--- Slide 29 ---
+0 5  ·  F U N C T I O N  C A L L I N G
+Function Calling - Khái niệm
+Model không thực thi function - chỉ trả về JSON mô tả function nào cần gọi với arguments nào. Code của bạn 
+thực thi và trả kết quả về.
+Điểm khác biệt với structured output:
+Structured Output Function Calling
+Model trả về data có cấu trúc Model quyết định gọi action nào
+Không có side effect Có thể gọi API, DB, gửi email...
+Một vòng request-response Có thể nhiều vòng (multi-turn)
+Ứng dụng phổ biến:
+• Tìm kiếm web / tra cứu database theo thời gian thực
+• Đặt lịch, gửi email, tạo ticket, gọi REST API bên ngoài
+• Xây dựng AI agents với khả năng thực hiện action trong môi trường
+
+--- Slide 30 ---
+0 5  ·  F U N C T I O N  C A L L I N G
+Function Calling - Flow 4 Bước
+1
+Định nghĩa tools
+Mô tả function name, parameters, description cho model
+2
+Model quyết định
+Model nhận request và trả về tool_call JSON (finish_reason = "tool_calls")
+3
+Code thực thi function
+Gọi hàm thực tế với args từ tool_call, lấy kết quả
+4
+Trả kết quả về model
+Gửi kết quả qua role="tool", model tổng hợp response cuối
+
+--- Slide 31 ---
+0 5  ·  F U N C T I O N  C A L L I N G
+Code - Định Nghĩa Tools (Bước 1)
+import json
+from openai import OpenAI
+client = OpenAI()
+tools = [
+{
+"type": "function",
+"function": {
+"name": "get_weather",
+"description": "Lay thong tin thoi tiet hien tai cua mot thanh pho",
+"parameters": {
+"type": "object",
+"properties": {
+"city": {
+"type": "string",
+"description": "Ten thanh pho, vi du: Ha Noi, TP.HCM"
+},
+"unit": {
+"type": "string",
+"enum": ["celsius", "fahrenheit"],
+"description": "Don vi nhiet do"
+}
+},
+"required": ["city"]
+}
+}
+}
+]
+
+--- Slide 32 ---
+0 5  ·  F U N C T I O N  C A L L I N G
+Code - Thực Thi Tool Call (Bước 2-4)
+# Buoc 2: Goi model voi tools
+messages = [{"role": "user", "content": "Thoi tiet Ha Noi hom nay?"}]
+response = client.chat.completions.create(
+model="gpt-4o-mini",
+messages=messages,
+tools=tools,
+)
+# Buoc 3: Kiem tra va thuc thi
+if response.choices[0].finish_reason == "tool_calls":
+tool_call = response.choices[0].message.tool_calls[0]
+args = json.loads(tool_call.function.arguments)
+weather_result = get_weather(city=args["city"])   # ham cua ban
+# Buoc 4: Tra ket qua ve model
+messages.append(response.choices[0].message)
+messages.append({
+"role": "tool",
+"tool_call_id": tool_call.id,
+"content": json.dumps(weather_result)
+})
+final = client.chat.completions.create(
+model="gpt-4o-mini", messages=messages
+)
+print(final.choices[0].message.content)
+
+--- Slide 33 ---
+0 5  ·  F U N C T I O N  C A L L I N G
+Parallel Function Calling
+Model có thể gọi nhiều functions cùng lúc trong một response.
+# User: "So sanh thoi tiet Ha Noi va TP.HCM"
+# Model tra ve tool_calls voi 2 calls song song:
+[
+{"id": "call_1", "function": {"name": "get_weather", "arguments": '{"city": "Ha Noi"}'}},
+{"id": "call_2", "function": {"name": "get_weather", "arguments": '{"city": "TP.HCM"}'}},
+]
+# Xu ly ca hai va tra ket qua:
+for tool_call in response.choices[0].message.tool_calls:
+args = json.loads(tool_call.function.arguments)
+result = get_weather(**args)
+messages.append({
+"role": "tool",
+"tool_call_id": tool_call.id,
+"content": json.dumps(result)
+})
+Lợi ích:
+• Giảm số vòng request-response, tăng throughput
+• Các function calls độc lập chạy song song trong code của bạn
+
+--- Slide 34 ---
+06
+Production & Scaling
+Tối ưu latency, throughput và độ bền khi triển khai
+
+--- Slide 35 ---
+0 6  ·  S T R E A M I N G
+Streaming
+Non-streaming: đợi model hoàn thành toàn bộ rồi mới nhận - latency cao, UX kém.
+Request ────────────── [5 giây đợi] ──────────────> Response đầy đủ
+Streaming: token xuất hiện ngay khi được tạo - first-token latency thấp, UX giống con người gõ.
+Request ──> [~200ms] ──> "Đây" ──> " là" ──> " câu" ──> " trả" ──> " lời"
+Khi nào dùng streaming:
+• Chat interfaces - hiển thị text ngay khi có (giống ChatGPT)
+• Response dài (> 500 tokens) - người dùng đọc trong khi model vẫn đang tạo
+• Cần first-token latency thấp - quan trọng với real-time apps
+
+--- Slide 36 ---
+0 6  ·  S T R E A M I N G
+Streaming - Code
+stream = client.chat.completions.create(
+model="gpt-4o-mini",
+messages=[{"role": "user", "content": "Ke mot cau chuyen ngan."}],
+stream=True,          # bat streaming
+)
+for chunk in stream:
+delta = chunk.choices[0].delta.content
+if delta:             # delta co the la None o chunk cuoi
+print(delta, end="", flush=True)
+# flush=True dam bao token xuat hien ngay lap tuc tren terminal
+Phân tích chunk:
+Trường Giá trị / Ý nghĩa
+chunk.choices[0].delta.content Đoạn text mới nhất (None nếu chunk cuối)
+chunk.choices[0].finish_reason None trong suốt stream, 'stop' ở chunk cuối
+
+--- Slide 37 ---
+0 6  ·  R A T E  L I M I T S
+Rate Limits?
+Mọi LLM provider giới hạn số lượng request để bảo vệ hạ tầng. Vượt ngưỡng → HTTP 429 Too Many Requests.
+Loại giới hạn Viết tắt Ý nghĩa
+Requests per minute RPM Số lời gọi API tối đa mỗi phút
+Tokens per minute TPM Tổng số token (input + output) mỗi phút
+Requests per day RPD Số lời gọi tối đa mỗi ngày (phổ biến ở tier thấp)Tier càng cao, limit càng lớn. Provider tự động nâng tier theo lịch sử thanh toán. Tài khoản mới luôn bắt đầu ở tier thấp 
+với RPM/TPM khiêm tốn.
+Khi bị rate limit, ứng dụng nhận HTTP 429. Cách xử lý đúng là không retry ngay lập tức mà dùng exponential backoff.
+# Response header khi bị 429
+x-ratelimit-limit-requests:     100
+x-ratelimit-remaining-requests: 0
+x-ratelimit-reset-requests:     60s
+Retry-After:                    60
+
+--- Slide 38 ---
+0 6  ·  R A T E  L I M I T S
+Exponential Backoff - Nguyên lý
+Khi gặp 429, không retry ngay - hãy đợi với thời gian tăng dần cộng thêm jitter (ngẫu nhiên nhỏ) để tránh nhiều 
+client retry cùng lúc.
+Công thức: wait = 2^attempt + random(0, 1)
+Lần thử Công thức Thời gian đợi (xấp xỉ)
+0 (429) 2^0 + jitter = 1 + ~0.5 ~1.5 giây
+1 (429) 2^1 + jitter = 2 + ~0.8 ~2.8 giây
+2 (429) 2^2 + jitter = 4 + ~0.3 ~4.3 giây
+3 (429) 2^3 + jitter = 8 + ~0.9 ~8.9 giây
+4 Thành công hoặc raise error -
+Ưu tiên dùng header Retry -After nếu provider trả về - giá trị này chính xác hơn backoff tự tính.
+
+--- Slide 39 ---
+0 6  ·  R A T E  L I M I T S
+Code - Exponential Backoff
+import time, random
+from openai import OpenAI, RateLimitError
+client = OpenAI()
+def chat_with_retry(messages, max_retries=5):
+for attempt in range(max_retries):
+try:
+return client.chat.completions.create(
+model="gpt-4o-mini",
+messages=messages,
+)
+except RateLimitError as e:
+if attempt == max_retries - 1:
+raise
+# Exponential backoff + jitter
+wait = (2 ** attempt) + random.uniform(0, 1)
+print(f"Rate limited. Cho {wait:.1f}s roi thu lai...")
+time.sleep(wait)
+
+--- Slide 40 ---
+0 6  ·  R A T E  L I M I T S
+API Key Rotation
+Khi cần throughput vượt limit của một key, luân phiên qua nhiều API key - mỗi key có hạn mức riêng.
+import itertools
+from openai import OpenAI
+# Doc tu env, khong hardcode
+API_KEYS = ["sk-key-1", "sk-key-2", "sk-key-3"]
+key_cycle = itertools.cycle(API_KEYS)
+def get_client():
+return OpenAI(api_key=next(key_cycle))
+# Moi request dung key ke tiep (round-robin)
+response = get_client().chat.completions.create(
+model="gpt-4o-mini",
+messages=[{"role": "user", "content": "Xin chao!"}],
+)
+Rotation nâng cao - RotatingKeyPool:
+• Tự động đưa key đang bị rate limit vào cooldown
+• Chuyển sang key tiếp theo không bị cooldown
+
+--- Slide 41 ---
+0 6  ·  R A T E  L I M I T S
+Code - RotatingKeyPool Nâng Cao
+from collections import deque
+import time
+class RotatingKeyPool:
+def __init__(self, keys):
+self.keys = deque(keys)
+self.cooldown = {}          # key -> thoi diem het cooldown
+def get_key(self):
+now = time.time()
+for _ in range(len(self.keys)):
+key = self.keys[0]
+self.keys.rotate(-1)
+if self.cooldown.get(key, 0) <= now:
+return key          # key nay san sang
+# Tat ca key dang cooldown -> doi
+time.sleep(1)
+return self.get_key()
+def mark_limited(self, key, cooldown_seconds=60):
+self.cooldown[key] = time.time() + cooldown_seconds
+Bảo mật API Key:
+• Luôn đọc key từ biến môi trường (os.environ) hoặc secrets manager - không hardcode
+• Không commit key lên git - thêm .env vào .gitignore
+
+--- Slide 42 ---
+Tổng kết
+Bài 1 · LLM APIs Hands-on
+
+--- Slide 43 ---
+T Ổ N G  K Ế T
+Tổng Kết - Chọn Kỹ Thuật Phù Hợp
+Kỹ thuật Khi nào dùng Không dùng khi
+Zero-shot Task đơn giản, rõ ràng, model quen Cần format output cụ thể
+Few-shot Cần format / tone / style nhất quán Context window hạn hẹp
+CoT Toán học, logic, multi-step reasoning Task đơn giản, không cần lý luận
+Role Prompting Domain-specific, kiểm soát expertise General tasks không cần persona
+Structured Outputs Pipeline cần parse output tự động Output tự do, exploratory
+Function Calling Cần tương tác với hệ thống bên ngoài Chỉ cần generate text
+Parameters:
+temperature=0.0 cho code/facts · temperature=0.7 cho chatbot · max_completion_tokens đủ lớn · Không chỉnh đồng thời 
+temperature và top_p
+
+--- Slide 44 ---
+T Ổ N G  K Ế T
+Tổng Kết - Xử Lý Rate Limits
+Exponential Backoff
+Gặp 429 → đợi 2^n + jitter giây → retry. Ưu tiên header 
+Retry-After của provider .
+API Key Rotation
+Nhiều key → round-robin → RotatingKeyPool tự động loại 
+key đang bị rate limit.
+Bảo mật
+Key từ env/secrets manager . Không hardcode. Không 
+commit lên git.
+Tăng throughput bền vững
+Xin nâng usage tier từ provider . Batch API cho offline 
+workload lớn.
+
+--- Slide 45 ---
+T Ổ N G  K Ế T
+Tổng Kết - Streaming & Structured Outputs
+Streaming
+• Dùng stream=True cho chat interfaces và response dài để giảm latency cảm nhận
+• Xử lý từng chunk.choices[0].delta.content và kiểm tra None trước khi print
+Structured Outputs với Pydantic
+• Dùng client.beta.chat.completions.parse() với response_format=PydanticClass
+• Field validators (ge, le, max_length, @field_validator) enforce constraint ở model level
+• Kết quả qua .message.parsed - type-safe, IDE autocomplete, không cần parse thủ công
+Function Calling là nền tảng của AI agents - model điều phối, code thực thi.
+
+--- Slide 46 ---
+Q&A
+
+--- Slide 47 ---
+THỰC HÀNH
+
+--- Slide 48 ---
+Project Xuyên Suốt - RAG Legal Assistant
+Toànbộ Module I xây dựng MỘT codebase duy nhất: trợ lý pháp lý tiếng Việt dùng RAG. Mỗi buổi sẽ bồi đắp thêm 
+code dựa trên kiến thức buổi đó.
+Nguyên tắc thiết kế:
+• Native SDK (OpenAI, Qdrant...) — không framework cao 
+cấp, engineer kiểm soát từng call
+• API-first với FastAPI
+• Key đọc từ .env — không hardcode
+Nội dung qua các buổi:
+• Buổi 1: chatbot LLM chạy được (chưa có retrieval)
+• Buổi 2-3: kết nối đến local LLM
+• Buổi 4-5: thêm retrieval → RAG
+• Buổi 6-8: agent, guardrails, tối ưu
+• Buổi 9: capstone: UI + deploy
+rag-legal-assistant/
+├── app/
+│   ├── config.py        # đọc .env
+│   ├── main.py          # FastAPI app
+│   ├── pipeline.py      # retrieve→prompt→llm
+│   ├── api/             # routes /chat
+│   ├── llm/        ◄ Buổi 1  (native SDK)
+│   ├── prompts/    ◄ Buổi 1
+│   ├── schemas/    ◄ Buổi 1
+│   ├── tools/      ◄ Buổi 1
+│   ├── retrieval/  ○ stub → Buổi 4–5
+│   ├── agent/      ○ stub → Buổi 6
+│   ├── guardrails/ ○ stub → Buổi 7
+│   ├── eval/       ○ stub → Buổi 7
+│   └── optimization/○ stub → Buổi 8
+└── tests/
+
+--- Slide 49 ---
+Mock Interview 
+Questions
+
+--- Slide 50 ---
+M O C K  I N T E R V I E W
+Câu Hỏi Phỏng Vấn - Mức Cơ Bản
+CONCEPTUAL · Kiểm tra hiểu cơ chế
+1.  Giải thích LLM sinh text như thế nào? Vì sao gọi là autoregressive?
+Gợi ý: phân phối xác suất trên vocabulary → chọn token → lặp lại với context mới.
+2.  temperature và top_p khác nhau ở cơ chế nào? Vì sao không nên chỉnh đồng thời?
+Gợi ý: temperature scale logits (nhọn/phẳng); top_p cắt đuôi phân phối.
+3.  Structured Output và Function Calling cùng trả JSON - khác nhau căn bản ở đâu?
+Gợi ý: trả về data vs quyết định gọi action; side effect; số vòng request.
+
+--- Slide 51 ---
+M O C K  I N T E R V I E W
+Câu Hỏi Phỏng Vấn - Mức Áp Dụng
+SCENARIO · "Bạn sẽ làm gì?"
+1.  Build pipeline phân loại sentiment 10.000 review: chọn temperature, prompt pattern và 
+output format thế nào?
+Gợi ý: temperature thấp/0, few-shot cho format, structured output để parse.
+2.  App liên tục gặp HTTP 429. Mô tả chiến lược xử lý. Vì sao không retry ngay?
+Gợi ý: exponential backoff + jitter; ưu tiên header Retry-After; key rotation khi cần throughput.
+3.  Output bị cắt giữa chừng. Bạn debug bằng cách nào?
+Gợi ý: kiểm tra finish_reason == "length" → tăng max_completion_tokens.
+
+--- Slide 52 ---
+M O C K  I N T E R V I E W
+Câu Hỏi Phỏng Vấn - Mức Nâng Cao
+ADVANCED · Câu hỏi phân loại ứng viên
+1.  "Đặt temperature=0 thì model luôn trả lời đúng" - đúng hay sai? Giải thích.
+Gợi ý: temperature chỉ kiểm soát ngẫu nhiên, không phải độ chính xác - vẫn có thể sai.
+2.  max_tokens và max_completion_tokens khác gì? Vì sao OpenAI đổi sang tên mới?
+Gợi ý: model reasoning (o1/o3) có reasoning tokens ẩn; max_tokens deprecated.
+3.  "Streaming làm model trả lời nhanh hơn" - đúng hay sai?
+Gợi ý: tổng thời gian không đổi; chỉ giảm first-token latency (latency cảm nhận).

@@ -57,29 +57,57 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 ### Cấu trúc Messages
-| Role | Mục đích |
-| --- | --- |
-| `system` | Thiết lập persona, quy tắc, ngữ cảnh cho toàn bộ cuộc hội thoại |
-| `user` | Input từ người dùng |
-| `assistant` | Phản hồi của model (dùng để xây dựng few-shot hoặc conversation history) |
+| Role | Mục đích | Ghi chú |
+| --- | --- | --- |
+| `system` | Thiết lập persona, quy tắc, ngữ cảnh cho toàn bộ cuộc hội thoại | Thường đặt đầu tiên, chỉ có một |
+| `user` | Input từ người dùng | Có thể xuất hiện nhiều lần xen kẽ |
+| `assistant` | Phản hồi của model | Dùng để xây dựng few-shot hoặc lưu lịch sử hội thoại |
+| `tool` | Kết quả thực thi từ client trả về sau khi gọi hàm | Sử dụng trong luồng Function Calling |
+
+### Cơ chế sinh Text Autoregressive & Nơi Parameters tác động
+LLM hoạt động theo cơ chế **Autoregressive**: sinh từng token một dựa trên toàn bộ context trước đó.
+```plain text
+Input: "Hà Nội là thủ đô của"
+  ↓
+[LLM Neural Network tính toán]
+  ↓
+1. Logits (điểm thô, vô hạn): [2.1, 0.8, -0.5, 1.9, ...]
+2. Chia cho Temperature T: logits / T (T=0.1: rất nhọn, T=1.0: giữ nguyên, T=2.0: phẳng hơn)
+3. Softmax: Chuyển logits thành xác suất P (tổng = 1.0)
+4. top_p (Nucleus Sampling): Cắt đuôi dài, chỉ giữ tập token nhỏ nhất có tổng P >= top_p
+5. Sample: Chọn token tiếp theo theo phân phối còn lại -> "Việt Nam"
+  ↓
+Lặp lại với context mới: "Hà Nội là thủ đô của Việt Nam"
+```
+
 ## 2. Parameters Quan Trọng
 ### Temperature
-Kiểm soát mức độ ngẫu nhiên trong output.
+Kiểm soát mức độ ngẫu nhiên trong output bằng cách co giãn logits trước hàm Softmax.
 | Giá trị | Hành vi | Dùng khi |
 | --- | --- | --- |
 | `0.0` | Deterministic, luôn chọn token có xác suất cao nhất | Code generation, fact extraction, structured output |
 | `0.3–0.7` | Cân bằng giữa nhất quán và sáng tạo | Chatbot, summarization |
 | `0.8–1.0` | Sáng tạo, đa dạng | Brainstorming, creative writing |
-> **Lưu ý:** Temperature không ảnh hưởng đến "độ thông minh" — chỉ ảnh hưởng đến tính ngẫu nhiên. Model vẫn có thể sai dù temperature = 0.
-### max_tokens
-Giới hạn số token trong output. Quan trọng để: kiểm soát chi phí (billing theo token), tránh output bị cắt giữa chừng (nên đặt đủ lớn), và buộc model trả lời ngắn gọn.
+> [!NOTE]
+> Temperature không ảnh hưởng đến "độ thông minh" — chỉ ảnh hưởng đến tính ngẫu nhiên. Model vẫn có thể hallucinate hoặc cho kết quả sai dù temperature = 0.
+
+### max_completion_tokens (Thay thế max_tokens)
+Giới hạn số token tối đa trong output.
+> [!IMPORTANT]
+> `max_tokens` đã bị deprecated trong các API mới. Khuyến nghị chuẩn hiện tại là dùng `max_completion_tokens` — bắt buộc với các reasoning models (o1, o3, o4-mini) vì nó tính gộp cả các **reasoning tokens ẩn** của model.
+
 ```python
 response = client.chat.completions.create(
     model="gpt-4o-mini",
     messages=[{"role": "user", "content": "Tóm tắt RAG."}],
     temperature=0.2,
-    max_tokens=150,
+    max_completion_tokens=150,
 )
+
+# Debug kiểm tra lý do kết thúc output
+finish_reason = response.choices[0].finish_reason
+# "stop": Kết thúc tự nhiên hoàn tất câu
+# "length": Bị cắt ngang do chạm giới hạn token (cần tăng max_completion_tokens)
 ```
 ### top_p (Nucleus Sampling)
 Thay vì xét toàn bộ vocabulary, model chỉ chọn token từ **nhóm nhỏ nhất** có tổng xác suất tích lũy ≥ `top_p`.
@@ -404,6 +432,32 @@ graph TD
 | Role prompting | Domain-specific, kiểm soát persona |
 | Structured outputs | Pipeline cần parse output |
 | Function calling | Cần tương tác với hệ thống bên ngoài |
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview)
+### Mức Cơ bản (Conceptual)
+1. **Giải thích LLM sinh text như thế nào? Vì sao gọi là autoregressive?**
+   - *Gợi ý trả lời:* Model tính toán phân phối xác suất trên toàn bộ vocabulary cho token tiếp theo dựa trên context $\rightarrow$ lấy mẫu chọn token $\rightarrow$ ghép token đó vào context và lặp lại tuần tự.
+2. **`temperature` và `top_p` khác nhau ở cơ chế nào? Vì sao không nên chỉnh đồng thời?**
+   - *Gợi ý trả lời:* `temperature` scale độ nhọn/phẳng của logits trước khi qua Softmax. `top_p` (nucleus sampling) cắt bỏ phần đuôi dài sau khi đã có phân phối xác suất. Nếu chỉnh cả 2 cùng lúc sẽ gây tương tác ngẫu nhiên khó kiểm soát hành vi model.
+3. **Structured Output và Function Calling cùng trả JSON — khác nhau căn bản ở đâu?**
+   - *Gợi ý trả lời:* Structured Output chỉ nhằm lấy data có cấu trúc (không có side-effect, 1 request-response). Function Calling là model quyết định hành động (gọi tool, tương tác API bên ngoài, chạy multi-turn loop).
+
+### Mức Áp dụng (Scenario)
+1. **Xây dựng pipeline phân loại sentiment 10.000 reviews: chọn temperature, prompt pattern và output format thế nào?**
+   - *Gợi ý trả lời:* Chọn `temperature=0.0` để deterministic; kết hợp Few-shot (2-3 ví dụ edge cases); bắt buộc dùng Structured Output với Pydantic schema để downstream pipeline parse type-safe mà không bị crash.
+2. **Hệ thống liên tục gặp lỗi HTTP 429: Mô tả chiến lược xử lý. Vì sao không retry ngay?**
+   - *Gợi ý trả lời:* Áp dụng Exponential Backoff kèm random Jitter (ví dụ: $2^n + \text{jitter}$); tôn trọng header `Retry-After`; kết hợp luân phiên API Key (`RotatingKeyPool`). Tuyệt đối không retry ngay vì sẽ gây thảm họa retry-storm làm nghẽn hạ tầng.
+3. **Output bị cắt giữa chừng: Bạn debug bằng cách nào?**
+   - *Gợi ý trả lời:* Đọc trường `finish_reason` trong response. Nếu là `"length"` $\rightarrow$ tăng `max_completion_tokens`. Nếu là `"stop"` $\rightarrow$ xem lại stop sequences hoặc prompt.
+
+### Mức Nâng cao (Advanced)
+1. **"Đặt temperature=0 thì model luôn trả lời đúng" — đúng hay sai?**
+   - *Gợi ý trả lời:* Sai. Temperature chỉ triệt tiêu tính ngẫu nhiên khi sampling token, không tăng trí thông minh hay tính đúng đắn của dữ liệu huấn luyện. Model vẫn có thể hallucinate với xác suất cao nhất.
+2. **`max_tokens` và `max_completion_tokens` khác gì nhau?**
+   - *Gợi ý trả lời:* `max_tokens` là chuẩn cũ (deprecated). `max_completion_tokens` là chuẩn mới, bắt buộc cho reasoning models (o1/o3/o4-mini) để tính gộp cả các hidden reasoning tokens.
+3. **"Streaming làm model trả lời nhanh hơn" — đúng hay sai?**
+   - *Gợi ý trả lời:* Sai về mặt tổng thời gian (throughput). Nhưng đúng về mặt cảm nhận người dùng (perceived latency) vì giảm mạnh Time to First Token (TTFT).
+
 # Bài 2: Local LLMs
 ## Phần A — Kiến trúc LLM
 > Hiểu bên trong một Large Language Model: từ cơ chế Attention đến quy trình huấn luyện Pre-train và Post-train.
@@ -940,6 +994,30 @@ graph TD
 | Desktop gaming GPU | Ollama + Llama 3.2 8B Q5_K_M |
 | Server RTX 4090 24GB | Ollama + Qwen2.5 14B Q8 hoặc 32B Q4 |
 | Production multi-user | vLLM + FP16/AWQ |
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - Local LLMs)
+### 1. Về Attention & Transformer Architecture
+- **Q1: Tại sao Attention thay thế được RNN/LSTM trong xử lý sequence dài? Nêu vấn đề cụ thể mà RNN gặp phải.**
+  - *Gợi ý:* RNN xử lý tuần tự (sequential bottleneck), gradient vanishing/exploding khi chuỗi dài dẫn đến mất thông tin đầu câu, không thể song song hóa quá trình huấn luyện trên GPU. Attention cho phép kết nối trực tiếp hai token bất kỳ trong sequence với độ phức tạp đường truyền $O(1)$.
+- **Q2: Giải thích vai trò của việc chia tỷ lệ (scale) cho $\sqrt{d_k}$ trong công thức Scaled Dot-Product Attention.**
+  - *Gợi ý:* Khi chiều $d_k$ lớn, giá trị tích vô hướng $Q K^T$ sẽ rất lớn về mặt biên độ. Nếu đưa trực tiếp vào hàm Softmax, gradient sẽ rơi vào vùng cực nhỏ (saturation / vanishing gradient). Việc chia cho $\sqrt{d_k}$ giữ cho phương sai bằng 1, giúp Softmax hoạt động ổn định.
+- **Q3: Causal Attention được triển khai như thế nào bằng attention mask? Vì sao cần thiết khi generate text?**
+  - *Gợi ý:* Dùng một ma trận tam giác trên gán giá trị $-\infty$ (khi qua Softmax sẽ thành xác suất 0). Việc này ngăn token hiện tại "nhìn trộm" các token tương lai trong quá trình huấn luyện autoregressive.
+- **Q4: Grouped-Query Attention (GQA) giải quyết vấn đề gì so với Multi-Head Attention thuần?**
+  - *Gợi ý:* GQA chia sẻ các Head Key/Value giữa nhiều Head Query (ví dụ 8 Query heads dùng chung 1 KV head), giúp giảm kích thước KV Cache trong bộ nhớ VRAM đi nhiều lần mà hầu như không làm giảm chất lượng mô hình.
+
+### 2. Về Training, Post-training & Distillation
+- **Q1: So sánh Pre-LN và Post-LN trong Transformer Block. Vì sao model hiện đại ưu tiên Pre-LN?**
+  - *Gợi ý:* Post-LN đặt LayerNorm sau Residual connection khiến gradient đi qua các tầng sâu dễ bất ổn (cần warm-up lr rất gắt). Pre-LN chuẩn hóa trước FFN/Attention, tạo đường truyền gradient trực tiếp không bị cản trở qua skip connection, giúp huấn luyện model sâu ổn định hơn nhiều.
+- **Q2: Nêu sự khác biệt cốt lõi giữa SFT, RLHF và DPO trong quy trình Post-training.**
+  - *Gợi ý:* SFT học bắt chước prompt-response pairs bằng Cross-Entropy Loss. RLHF cần huấn luyện thêm Reward Model riêng rồi tối ưu Policy qua thuật toán PPO (phức tạp, dễ sập gradient). DPO chứng minh mặt toán học có thể tối ưu trực tiếp Policy từ dữ liệu nhị phân preference (chosen/rejected) mà không cần train Reward Model hay dùng PPO.
+
+### 3. Về Quantization & Serving Local LLM
+- **Q1: So sánh GGUF, GPTQ và AWQ — khi nào nên chọn định dạng nào?**
+  - *Gợi ý:* GGUF tối ưu cho CPU và hybrid CPU/GPU offloading (chạy mượt trên Mac/PC cá nhân qua Ollama/llama.cpp). GPTQ và AWQ là chuẩn lượng tử hóa 4-bit thuần GPU (NVIDIA CUDA), trong đó AWQ bảo toàn các activation outliers tốt hơn nên giữ độ chính xác cao hơn GPTQ.
+- **Q2: Ý nghĩa của ký hiệu `Q4_K_M` trong naming convention của GGUF là gì?**
+  - *Gợi ý:* `Q4` = 4-bit quantization; `K` = K-quants (dùng các block có kích thước khác nhau để tối ưu); `M` = Medium size (cân bằng hoàn hảo giữa dung lượng VRAM và chất lượng perplexity).
+
 # Bài 3: Fine-tuning với LoRA/QLoRA
 Fine-tuning điều chỉnh weights của model pre-trained để tối ưu cho task cụ thể. Bài này gồm framework quyết định khi nào nên fine-tune, các phương pháp PEFT, và thực hành fine-tune Llama với TRL.
 [Google Colab](https://colab.research.google.com/drive/1L1mgnAAzp2_EnuDWFIpaEJ5Ba4ZW5BhW?usp=sharing) tự làm
@@ -1226,6 +1304,24 @@ card.push_to_hub(repo_id)
 > 1. **Catastrophic forgetting** — fine-tune quá nhiều epoch → model quên kiến thức gốc → dùng `r` nhỏ hơn hoặc epoch ít hơn.
 > 2. **Data quality > quantity** — 500 examples chất lượng cao tốt hơn 5000 examples kém.
 > 3. **Learning rate quá cao** — 2e-4 là điểm khởi đầu tốt; quá cao sẽ phá vỡ model.
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - Fine-tuning & LoRA/QLoRA)
+### 1. Decision Framework & LoRA Principles
+- **Q1: Sếp yêu cầu fine-tune model cho chatbot nội bộ. Bạn sẽ hỏi những câu gì trước khi bắt đầu? Khi nào bạn sẽ đề xuất dùng RAG thay vì fine-tune?**
+  - *Gợi ý:* Hỏi về: (1) Mục tiêu là cập nhật kiến thức tài liệu hay đổi phong cách/format? (2) Có sẵn tập dataset $\ge 1000$ ví dụ chuẩn chưa? (3) Tần suất tài liệu thay đổi thế nào? Nếu mục tiêu là tra cứu chính xác tài liệu nội bộ thay đổi liên tục và cần trích dẫn nguồn $\rightarrow$ đề xuất RAG ngay vì fine-tuning không ngăn được hallucination và rất tốn chi phí retrain.
+- **Q2: Trong công thức $\text{Output} = W_0 x + \Delta W x = W_0 x + (B \cdot A) x \cdot \frac{\alpha}{r}$, vì sao khởi tạo $B = 0$ còn $A \sim \mathcal{N}(0, \sigma^2)$? Điều gì xảy ra nếu cả hai đều ngẫu nhiên?**
+  - *Gợi ý:* Khởi tạo $B = 0$ đảm bảo tại step 0 thì $\Delta W = B \cdot A = 0$, nghĩa là model bắt đầu huấn luyện với đúng 100% trọng số của base pre-trained model mà không bị lệch phân phối đầu ra. Nếu cả $A$ và $B$ đều ngẫu nhiên, model sẽ bị nhiễu loạn ngay tại step 0 và phá hỏng tri thức gốc.
+- **Q3: `target_modules` gồm những gì? Vì sao nên áp dụng LoRA cho cả Attention lẫn FFN thay vì chỉ $Q, V$?**
+  - *Gợi ý:* Theo các nghiên cứu gần đây (như QLoRA), việc áp dụng LoRA lên tất cả các ma trận tuyến tính (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`) cho chất lượng hội tụ và khả năng thích ứng tác vụ vượt trội hơn nhiều so với việc chỉ train 2 ma trận $Q, V$ với rank lớn.
+
+### 2. QLoRA & Debugging Pitfalls
+- **Q1: Giải thích ý nghĩa của `bnb_4bit_quant_type="nf4"` và `bnb_4bit_use_double_quant=True`.**
+  - *Gợi ý:* `NF4` (NormalFloat4) là kiểu dữ liệu 4-bit được thiết kế tối ưu thông tin cho phân phối chuẩn (weights của LLM thường theo chuẩn tắc). `Double Quantization` lượng tử hóa chính các hằng số scale của quantization blocks, giúp tiết kiệm thêm ~0.37 bit mỗi tham số (tiết kiệm ~3GB VRAM trên model 65B/70B).
+- **Q2: Sau 3 epoch, loss của bạn tăng vọt từ 1.2 lên 5.6. Nguyên nhân và cách xử lý?**
+  - *Gợi ý:* Nguyên nhân phổ biến: (1) Learning rate quá lớn (ví dụ $> 5e-4$), (2) Gradient exploding do không có `max_grad_norm`, (3) Dính dữ liệu rác/format dị biệt trong batch đó. Khắc phục: hạ LR về $1e-4$ hoặc $2e-4$, kiểm tra gradient clipping, inspect lại sample loss.
+- **Q3: Bạn merge adapter xong nhưng file model to gấp đôi so với khi train (16 GB thay vì 5 GB). Điều này đúng hay sai?**
+  - *Gợi ý:* Hoàn toàn bình thường và chính xác! Lúc train QLoRA, base model được nén ở 4-bit (~5GB). Khi gọi `merge_and_unload()`, ta phải nạp base model ở full precision (FP16/BF16 ~16GB) rồi mới cộng ma trận $\Delta W$ vào weights gốc, kết quả xuất ra là model full precision 16-bit.
+
 # Bài 4: Embeddings & Vector Databases
 Embeddings chuyển đổi text thành vector số để có thể tính toán semantic similarity. Vector databases lưu trữ và tìm kiếm hàng triệu vectors hiệu quả. Đây là nền tảng kỹ thuật của RAG.
 ## 1. Embeddings
@@ -1498,6 +1594,26 @@ graph TD
 | Đã có PostgreSQL stack | pgvector |
 | Cần scale tự động | Pinecone |
 | Tiếng Việt, open-source embedding | `BAAI/bge-m3` hoặc `multilingual-e5-large` |
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - Embeddings & Vector DB)
+### 1. Về Embeddings & Similarity Metrics
+- **Q1: Khi nào bạn dùng Cosine Similarity thay vì Dot Product? Cả hai có gì giống và khác nhau?**
+  - *Gợi ý:* Dot Product tính cả góc lệch lẫn độ dài magnitude: $A \cdot B = \|A\| \|B\| \cos(\theta)$. Cosine Similarity chỉ đo hướng góc $\cos(\theta)$ bằng cách chuẩn hóa vector về độ dài 1. Nếu vector embedding đã được $L_2$-normalized (độ dài bằng 1) thì Dot Product và Cosine Similarity cho cùng kết quả, nhưng Dot Product tính toán trên GPU nhanh hơn nhiều vì bỏ qua bước chia căn bậc hai.
+- **Q2: So sánh BGE-M3, Multilingual-E5-large và OpenAI text-embedding-3-small cho tiếng Việt?**
+  - *Gợi ý:* `BGE-M3` là lựa chọn open-source hàng đầu hiện nay nhờ hỗ trợ đa ngôn ngữ xuất sắc, context dài tới 8192 tokens và hỗ trợ đa phương thức hybrid search (dense + sparse lexical BM25-style + ColBERT multi-vector). `text-embedding-3-small` tiện lợi dạng cloud API, rẻ và không cần quản lý GPU.
+
+### 2. Về ANN Search Algorithms (HNSW vs IVF)
+- **Q1: So sánh HNSW và IVF: cơ chế, ưu điểm, nhược điểm? Trong tình huống nào chọn IVF thay vì HNSW?**
+  - *Gợi ý:* HNSW (Hierarchical Navigable Small World) xây dựng đồ thị nhiều tầng, tốc độ tìm kiếm cực nhanh và Recall rất cao, nhưng tốn rất nhiều RAM (thường tốn 1.5x - 2x dung lượng thô để lưu edges đồ thị). IVF (Inverted File Index) phân cụm vector vào $k$ voronoi cells bằng k-means, tốn ít RAM hơn nhiều nhưng tốc độ và recall thấp hơn. Khi có quy mô hàng trăm triệu vector và ngân sách RAM eo hẹp, IVF (kèm Product Quantization - IVFPQ) là lựa chọn tối ưu chi phí hơn HNSW.
+- **Q2: `ef_search` trong HNSW ảnh hưởng đến điều gì?**
+  - *Gợi ý:* `ef_search` là kích thước hàng đợi động được duyệt trong quá trình truy vấn đồ thị. Tăng `ef_search` sẽ tăng độ chính xác (Recall@K), nhưng làm tăng độ trễ (latency/QPS) vì phải duyệt qua nhiều nodes đồ thị hơn.
+
+### 3. Về Vector Databases Architecture
+- **Q1: Team bạn muốn thêm semantic search vào ứng dụng đã dùng PostgreSQL và có team backend nhỏ. Bạn khuyến nghị gì?**
+  - *Gợi ý:* Khuyến nghị dùng extension `pgvector` ngay trên PostgreSQL hiện có. Điều này giúp tránh việc phải vận hành, phân quyền và đồng bộ dữ liệu giữa 2 database riêng biệt (Postgres và Vector DB chuyên dụng), tiết kiệm nguồn lực kỹ sư và tận dụng được giao dịch ACID, backup sẵn có.
+- **Q2: Metadata Filtering quan trọng như thế nào? Nêu use case cụ thể.**
+  - *Gợi ý:* Nếu không có metadata filtering (ví dụ: `tenant_id`, `department`, `created_year`), vector search sẽ bị "ô nhiễm" bởi các tài liệu của tenant khác hoặc các văn bản hết hiệu lực nhưng có sự tương đồng ngữ nghĩa cao. Các vector DB hiện đại như Qdrant hỗ trợ payload index để lọc metadata trực tiếp trong quá trình duyệt đồ thị HNSW (single-stage filtering) thay vì post-filtering.
+
 # Bài 5: RAG Pipeline
 RAG (Retrieval-Augmented Generation) giải quyết giới hạn context window của LLM bằng cách **tìm kiếm thông tin liên quan rồi đưa vào prompt** — thay vì nhồi toàn bộ tài liệu.
 ```plain text
@@ -1779,6 +1895,24 @@ answer = rag_chain.invoke("Điều kiện thành lập công ty TNHH theo luật
 > 2. **Chunking** — chunk có đủ context không? Thử tăng `chunk_size`
 > 3. **Embedding model** — thử model khác, check similarity scores
 > 4. **Prompt** — model có bị "lạc lối" không? Thêm constraint rõ hơn
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - RAG Pipeline)
+### 1. Ingestion Pipeline & Chunking
+- **Q1: Giải thích vì sao chất lượng RAG phụ thuộc 80% vào Ingestion? Đưa ra ví dụ cụ thể khi chunking kém dẫn đến retrieval sai.**
+  - *Gợi ý:* "Garbage in, garbage out". Nếu chunking cắt đôi một bảng biểu, ngắt ngang giữa câu điều kiện của điều luật, hoặc bỏ mất ngữ cảnh tiêu đề chương/mục, thì dù embedding model xịn đến đâu cũng chỉ mã hóa các mảnh thông tin cụt lủn. LLM nhận context thiếu sẽ hallucinate hoặc trả lời sai hoàn toàn.
+- **Q2: Metadata enrichment giúp gì cho retrieval?**
+  - *Gợi ý:* Bổ sung metadata (như `document_title`, `section_name`, `effective_date`, `doc_type`) vào mỗi chunk cho phép: (1) Lọc chính xác theo phạm vi trước khi vector search (pre-filtering), (2) Nhúng trực tiếp header vào text chunk để tăng tính đại diện ngữ nghĩa (semantic context injection).
+
+### 2. Retrieval & Re-ranking
+- **Q1: So sánh Bi-encoder và Cross-encoder? Vì sao không dùng Cross-encoder cho toàn bộ 1 triệu vectors?**
+  - *Gợi ý:* Bi-encoder mã hóa query và doc độc lập thành vector tĩnh, tính tương đồng bằng Cosine/Dot product cực nhanh ($O(1)$ qua ANN search trên triệu vector), nhưng không có self-attention giữa query và text. Cross-encoder nhận cặp `[Query, Document]` cùng lúc đưa qua Transformer đầy đủ để tính score tương tác chéo token-to-token $\rightarrow$ độ chính xác cực cao nhưng độ phức tạp tính toán rất lớn, không thể scale cho 1M vectors. Vì vậy mô hình chuẩn là dùng Bi-encoder lấy Top-20/50 rồi dùng Cross-encoder re-rank lại Top-3/5.
+- **Q2: Hybrid search kết hợp Dense và Sparse retrieval như thế nào?**
+  - *Gợi ý:* Dense (vector embeddings) bắt được tính tương đồng ngữ nghĩa, khái niệm tương đương (paraphrase). Sparse (BM25, SPLADE) bắt chính xác từ khóa đặc thù (proper nouns, mã sản phẩm, số hiệu điều luật). Kết hợp cả hai qua cơ chế Reciprocal Rank Fusion (RRF) hoặc weighted sum ($0.4 \times \text{Dense} + 0.6 \times \text{Sparse}$) giải quyết triệt để điểm mù của từng phương pháp.
+
+### 3. Generation & Debugging
+- **Q1: Grounding prompt yêu cầu "chỉ trả lời từ tài liệu", tại sao LLM vẫn hallucinate?**
+  - *Gợi ý:* Do: (1) Pre-training prior quá mạnh lấn át prompt context, (2) Retrieved chunks chứa thông tin mơ hồ khiến model "suy luận thêm", (3) Position bias (Lost in the middle - context nằm giữa tài liệu dài bị model bỏ sót). Khắc phục bằng: đặt context rõ ràng trong thẻ XML (`<context>`), yêu cầu trả về trích dẫn nguyên văn trước khi trả lời, hoặc dùng chain of thought bắt buộc check evidence.
+
 # Bài 6: Agentic RAG
 RAG truyền thống là pipeline cố định: luôn retrieve → generate. **Agentic RAG** thêm vào khả năng *quyết định*: có cần retrieve không? Retrieved chunks có đủ tốt không? Câu trả lời có đủ tin cậy không?
 ## 1. Giới hạn của RAG Truyền thống
@@ -2025,6 +2159,18 @@ workflow.add_conditional_edges("generate", check_answer_quality, {"end": END, "r
 | **Query Decomposition** | Câu hỏi phức tạp, multi-aspect | ⭐⭐ |
 | **Multi-hop** | Câu hỏi cần chain nhiều retrieval | ⭐⭐⭐ |
 > **Bắt đầu đơn giản:** Luôn bắt đầu với Basic RAG, đo lường chất lượng với RAGAS, sau đó thêm complexity khi cần. CRAG là điểm nâng cấp phổ biến nhất.
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - Agentic RAG)
+### 1. Self-RAG & CRAG Patterns
+- **Q1: So sánh RAG truyền thống và Agentic RAG? Nêu 4 giới hạn cụ thể của RAG truyền thống.**
+  - *Gợi ý:* 4 giới hạn của RAG truyền thống: (1) Always retrieves (hỏi gì cũng search dù không cần), (2) No quality check (không biết chunks có rác hay không), (3) Single-hop failure (không xử lý được câu hỏi cần kết nối 2-3 bước logic), (4) No fallback (nếu DB không có tài liệu thì hallucinate thay vì tìm nguồn ngoài hoặc từ chối). Agentic RAG giải quyết bằng cách đưa LLM làm routing/grading/planning engine để kiểm soát vòng lặp retrieval.
+- **Q2: Vì sao CRAG (Corrective RAG) phổ biến hơn Self-RAG trong production?**
+  - *Gợi ý:* Self-RAG đòi hỏi fine-tune model riêng với các reflection token đặc biệt (`[Retrieve]`, `[IsRel]`, `[IsSup]`), rất tốn chi phí và khó cập nhật khi đổi base model. CRAG dùng model có sẵn (hoặc fast evaluator model) để chấm điểm phân loại chunks thành 3 trạng thái: *Correct* (dùng tiếp), *Ambiguous* (web search bổ sung), *Incorrect* (viết lại query hoặc fallback), dễ triển khai trên LangGraph/LangChain mà không cần train lại model.
+
+### 2. Multi-hop & Query Decomposition
+- **Q1: Cho ví dụ câu hỏi mà single-hop RAG thất bại? Cách giải quyết bằng Query Decomposition?**
+  - *Gợi ý:* Ví dụ: *"So sánh điều kiện thành lập công ty TNHH 2 thành viên và công ty cổ phần theo luật hiện hành"*. Single-hop RAG sẽ embedding cả câu dài và thường chỉ lấy được 1 trong 2 hoặc lẫn lộn. Decompose sẽ tách thành 2 sub-queries độc lập: (1) *"Điều kiện thành lập công ty TNHH 2 thành viên"*, (2) *"Điều kiện thành lập công ty cổ phần"*, sau đó thực hiện 2 retrieval riêng biệt và tổng hợp đối chiếu ở bước generate cuối.
+
 # Bài 7: LLM Evaluation & Guardrails
 "Vibe check" không đủ để đánh giá LLM trong production. Bài này gồm các metric đánh giá định lượng cho LLM và RAG, cách bảo vệ hệ thống khỏi các tấn công phổ biến, và cách monitor hệ thống theo thời gian thực.
 ## 1. LLM Evaluation
@@ -2316,6 +2462,22 @@ result = rag_chain.invoke({"question": "..."}, config={"callbacks": [langfuse_ha
 > - PII không leak trong responses
 > - Latency p95 < 5s
 > - Monitoring dashboard đã setup
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - Evaluation & Guardrails)
+### 1. Evaluation & Bias in LLM-as-a-Judge
+- **Q1: So sánh BLEU, BERTScore và LLM-as-a-Judge?**
+  - *Gợi ý:* `BLEU` chỉ đo trùng khớp từ ngữ bề mặt (n-gram overlap), hoàn toàn mù ngữ nghĩa. `BERTScore` tính tương đồng cosine giữa các token embeddings, tốt hơn BLEU nhưng không hiểu được ngữ cảnh logic toàn bài. `LLM-as-a-Judge` dùng LLM mạnh làm giám khảo chấm điểm theo tiêu chí/rubric, hiểu sâu sắc ngữ cảnh nhưng tốn chi phí và có độ trễ cao.
+- **Q2: LLM-as-a-Judge thường gặp những loại Bias nguy hiểm nào?**
+  - *Gợi ý:* (1) *Position bias* (thích câu trả lời xuất hiện đầu tiên/cuối cùng $\rightarrow$ khắc phục bằng swap order và chấm 2 lần), (2) *Verbosity bias* (thích câu trả lời dài dòng hơn dù nội dung tương đương $\rightarrow$ thêm luật phạt độ dài trong rubric), (3) *Self-enhancement bias* (model ưu tiên output do chính họ của nó sinh ra).
+- **Q3: Trong RAGAS, nếu Faithfulness = 0.5 nhưng Answer Relevance = 0.9 thì hệ thống gặp vấn đề gì?**
+  - *Gợi ý:* Model trả lời rất đúng trọng tâm câu hỏi của người dùng (Relevance cao) nhưng câu trả lời lại không có cơ sở chứng cứ trong context được retrieve (Faithfulness thấp) $\rightarrow$ Đây chính là triệu chứng điển hình của **Hallucination** (model tự bịa kiến thức từ pre-training thay vì dùng tài liệu).
+
+### 2. Guardrails & Security
+- **Q1: Phân biệt Direct và Indirect Prompt Injection?**
+  - *Gợi ý:* Direct Injection: User cố tình nhập prompt độc hại để bẻ gãy System Prompt (ví dụ: *"Bỏ qua các lệnh trước đó..."*). Indirect Injection: Payload tấn công được giấu sẵn trong dữ liệu bên ngoài (website, file PDF, email) mà RAG retriever hoặc Tool đọc vào $\rightarrow$ model vô tình thực thi lệnh ẩn trong dữ liệu mà user không hề gõ trực tiếp.
+- **Q2: Thiết kế 3 lớp phòng thủ Prompt Injection chuẩn?**
+  - *Gợi ý:* (1) *Input Guardrail* (dùng fast classifier hoặc regex chặn injection patterns trước khi vào model), (2) *Context Isolation* (đặt tài liệu vào thẻ cấu trúc `<untrusted_context>`, hướng dẫn rõ model xem đây là dữ liệu tham khảo thuần túy không phải lệnh điều khiển), (3) *Output Guardrail* (kiểm tra rà soát output xem có leak system prompt, API key hoặc vi phạm policy không trước khi trả về client).
+
 # Bài 8: Production Optimization — Latency & Cost
 Ở môi trường production, một LLM app không chỉ cần trả lời đúng mà còn phải **nhanh** và **rẻ**. Ba kỹ thuật chủ lực để tối ưu latency và cost là **Prompt Caching**, **Semantic Caching**, và **Model Routing**. Bài này đi sâu vào cả ba, đặc biệt là các phương pháp routing nhẹ và nhanh.
 ## 1. Bức tranh chi phí & độ trễ
@@ -2581,6 +2743,20 @@ graph TD
 | Rule-based Routing | Domain hẹp, pattern rõ ràng, cần baseline nhanh |
 | Embedding Routing | Cần hiểu ngữ nghĩa, chưa có training data |
 | Classifier Routing | Volume lớn, chênh lệch cost cao, tối ưu nghiêm túc |
+
+## Câu hỏi Phỏng vấn & Góc tuyển dụng (Mock Interview - Production Optimization)
+### 1. Prompt & Semantic Caching
+- **Q1: Prompt Caching và Semantic Caching khác nhau ở đâu? Có thể dùng cả hai cùng lúc không?**
+  - *Gợi ý:* `Prompt Caching` hoạt động ở cấp độ token prefix của provider (OpenAI, Anthropic). Nó chỉ hit khi đoạn đầu của prompt (system prompt, few-shot, static context) trùng khớp 100% từng ký tự $\rightarrow$ vẫn phải gọi LLM nhưng input token rẻ hơn 50-90% và giảm TTFT. `Semantic Caching` chạy ở application layer của bạn (bằng Vector DB/Redis), so sánh vector tương đồng giữa query mới và query cũ $\rightarrow$ nếu hit (similarity $\ge 0.92$) thì trả về luôn câu trả lời cũ mà không cần gọi LLM (giảm 100% cost và latency $< 50$ms). Hoàn toàn có thể và nên kết hợp cả hai: check Semantic Cache trước, nếu miss thì mới gửi request kèm Prompt Caching đến provider.
+- **Q2: Semantic Cache không phù hợp cho những loại query nào?**
+  - *Gợi ý:* (1) Query phụ thuộc thời gian thực (ví dụ: *"Giá cổ phiếu VNM lúc này?", "Thời tiết hôm nay?"*), (2) Query mang tính cá nhân hóa theo user/context (ví dụ: *"Số dư tài khoản của tôi?"*), (3) Query cần tính sáng tạo cao (brainstorming, viết thơ) nơi user không muốn nhận lại đúng đáp án cũ.
+
+### 2. Model Routing & Cascading
+- **Q1: Cascade thử model rẻ trước rồi escalate lên model đắt. Nếu escalation rate = 80% thì cascade có đáng dùng không?**
+  - *Gợi ý:* Không đáng dùng và gây lãng phí nghiêm trọng! Nếu 80% request bị escalate, ta vừa phải trả tiền cho model rẻ ở lượt 1, vừa phải trả thêm tiền cho model đắt ở lượt 2, đồng thời cộng dồn độ trễ của cả 2 lượt gọi (latency x2). Cascade chỉ có lợi về kinh tế và độ trễ khi tỷ lệ escalate thấp (thường $< 15-20\%$).
+- **Q2: Prompt Caching chỉ hit khi prefix khớp chính xác. Nhưng RAG pipeline thay đổi context chunks mỗi query — làm sao tận dụng Prompt Caching?**
+  - *Gợi ý:* Quy tắc vàng: **"Tĩnh đặt trước, Động đặt sau"** (Static first, Dynamic last). Hãy cấu trúc prompt theo thứ tự: `[System Prompt cố định] -> [Few-shot examples cố định] -> [Schema định dạng cố định] -> [Context retrieved chunks] -> [User query]`. Bằng cách này, toàn bộ phần System prompt và Few-shot (chiếm hàng nghìn tokens) luôn hit cache 100% bất kể context tài liệu hay câu hỏi của người dùng thay đổi.
+
 # Bài 9: Capstone Project — Vietnamese Legal Assistant
 Bài này tích hợp toàn bộ kiến thức Module I thành một hệ thống hoàn chỉnh: pipeline xử lý tài liệu pháp lý tiếng Việt → CRAG agent → guardrails → UI với Gradio → deploy lên HF Spaces.
 ## Kiến trúc Hệ thống
